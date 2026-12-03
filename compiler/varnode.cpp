@@ -124,8 +124,11 @@ void FieldVarNode::semant(Environ* e) {
 
 TNode* FieldVarNode::translate(Codegen* g) {
 	TNode* t = expr->translate(g);
-	t = call("__bbObjLoad", t);
-	t = call("__bbFieldPtrAdd", t, iconst(sem_field->offset));
+	t = jumpf(t, "__bbNullFieldEx");
+	t = mem(t);
+	t->vkind = VK_PTR;
+	t = jumpf(t, "__bbNullFieldEx");
+	t = add(t, iconst(sem_field->offset));
 	t->vkind = VK_PTR;
 	return t;
 }

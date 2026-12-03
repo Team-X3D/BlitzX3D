@@ -81,7 +81,7 @@ int		 _bbStrToInt(BBStr* s);
 BBStr* _bbStrFromInt(int n);
 float	 _bbStrToFloat(BBStr* s);
 BBStr* _bbStrFromFloat(float n);
-BBStr* _bbStrConst(const char* s);
+BBStr* _bbStrConst(const char* s, int len);
 
 void	 _bbDimArray(BBArray* array);
 void	 _bbUndimArray(BBArray* array);
@@ -110,6 +110,7 @@ int		 _bbObjToHandle(BBObj* obj);
 BBObj* _bbObjFromHandle(int handle, BBObjType* type);
 void	 _bbNullObjEx(const char* function);
 void	 _bbNullFuncEx(const char* function);
+void	 _bbNullFieldEx(const char* function);
 
 void	 _bbRestore(BBData* data);
 int		 _bbReadInt();
