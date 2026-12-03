@@ -9,3 +9,6 @@
 [submodule "vendor/angelscript-JIT"]
 	path = vendor/angelscript-JIT
 	url = https://github.com/Team-X3D/angelscript-JIT-2.39.git
+[submodule "vendor/mimalloc"]
+	path = vendor/mimalloc
+	url = https://github.com/microsoft/mimalloc
