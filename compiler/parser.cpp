@@ -165,6 +165,7 @@ StmtNode* Parser::parseIdentStatement(const std::string& ident, bool debug) {
 	}
 	else {
 		VarNode* var = parseVar(ident, tag);
+		if (CallIndirectNode* c = tryParseFieldCall(var)) return new ExprStmtNode(c);
 		return parseAssignment(var);
 	}
 }
@@ -190,7 +191,8 @@ ExprNode* Parser::parsePrimaryIdent(const std::string& ident) {
 	}
 	else {
 		VarNode* var = parseVar(ident, tag);
-		result = new VarExprNode(var);
+		if (CallIndirectNode* c = tryParseFieldCall(var)) result = c;
+		else result = new VarExprNode(var);
 	}
 	return result;
 }
@@ -655,6 +657,15 @@ std::vector<std::string>* Parser::parseFuncPtrParamTags() {
 	return tags.release();
 }
 
+CallIndirectNode* Parser::tryParseFieldCall(VarNode* var) {
+	if (!experimentalSyntaxEnabled || !lastVarIsField || toker->curr() != '(') return 0;
+	toker->next();
+	std::unique_ptr<ExprSeqNode> exprs(parseExprSeq());
+	if (toker->curr() != ')') exp("')'");
+	toker->next();
+	return new CallIndirectNode(new VarExprNode(var), exprs.release());
+}
+
 VarNode* Parser::parseVar() {
 	std::string ident = parseIdent();
 	std::string tag = parseTypeTag();
@@ -672,6 +683,7 @@ VarNode* Parser::parseVar(const std::string& ident, const std::string& tag) {
 	}
 	else var = std::unique_ptr<IdentVarNode>(new IdentVarNode(ident, tag));
 
+	bool isField = false;
 	for (;;) {
 		if (toker->curr() == '\\') {
 			toker->next();
@@ -679,6 +691,7 @@ VarNode* Parser::parseVar(const std::string& ident, const std::string& tag) {
 			std::string tag = parseTypeTag();
 			ExprNode* expr = new VarExprNode(var.release());
 			var = std::unique_ptr<FieldVarNode>(new FieldVarNode(expr, ident, tag));
+			isField = true;
 		}
 		else if (toker->curr() == '[') {
 			toker->next();
@@ -687,11 +700,13 @@ VarNode* Parser::parseVar(const std::string& ident, const std::string& tag) {
 			toker->next();
 			ExprNode* expr = new VarExprNode(var.release());
 			var = std::unique_ptr<VectorVarNode>(new VectorVarNode(expr, exprs.release()));
+			isField = false;
 		}
 		else {
 			break;
 		}
 	}
+	lastVarIsField = isField; // must be set last as the nested parseVar calls will overwrite it
 	return var.release();
 }
 
@@ -1160,6 +1175,8 @@ ExprNode* Parser::parsePrimary(bool opt) {
 		DeclVarNode* tempNode = withStack.back();
 		VarExprNode* base = new VarExprNode(tempNode);
 		FieldVarNode* fvn = new FieldVarNode(base, fieldIdent, fieldTag);
+		lastVarIsField = true;
+		if (CallIndirectNode* c = tryParseFieldCall(fvn)) return c;
 		return new VarExprNode(fvn);
 	}
 

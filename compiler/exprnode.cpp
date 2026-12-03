@@ -280,6 +280,7 @@ ExprNode* CallIndirectNode::semant(Environ* e) {
 TNode* CallIndirectNode::translate(Codegen* g) {
 
 	TNode* l = funcExpr->translate(g);
+	l = jumpf(l, "__bbNullFuncEx");
 	TNode* r = exprs->translate(g, false);
 
 	TNode* t;

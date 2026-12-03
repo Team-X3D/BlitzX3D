@@ -264,6 +264,7 @@ void StructDeclNode::translate(Codegen* g) {
         else if (type == Type::string_type) t = "__bbStrType";
         else if (StructType* s = type->structType()) t = "_t" + s->ident;
         else if (VectorType* v = type->vectorType()) t = v->label;
+        else t = "__bbIntType";
         g->p_data(t);
     }
 

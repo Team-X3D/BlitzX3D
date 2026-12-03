@@ -445,7 +445,7 @@ Codegen_llvm::Val Codegen_llvm::gen(TNode* t, Kind want) {
 		branchTargets.insert(t->sconst);
 		emitTerm("br i1 " + b + ", label %" + t->sconst + ", label %" + nb);
 		startBlock(nb);
-		return Val();
+		return Val(c, K_INT);
 	}
 
 	case IR_JUMPGE: {

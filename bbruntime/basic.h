@@ -109,6 +109,7 @@ BBStr* _bbObjToStr(BBObj* obj);
 int		 _bbObjToHandle(BBObj* obj);
 BBObj* _bbObjFromHandle(int handle, BBObjType* type);
 void	 _bbNullObjEx(const char* function);
+void	 _bbNullFuncEx(const char* function);
 
 void	 _bbRestore(BBData* data);
 int		 _bbReadInt();

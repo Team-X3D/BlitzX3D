@@ -25,6 +25,9 @@ private:
 	std::map<std::string, DimNode*> arrayDecls;
 	std::vector<DeclVarNode*> withStack;
 	std::map<std::string, bool> funcPtrIdents;
+	
+	bool lastVarIsField = false;
+	CallIndirectNode* tryParseFieldCall(VarNode* var);
 
 	DeclSeqNode* consts;
 	DeclSeqNode* structs;

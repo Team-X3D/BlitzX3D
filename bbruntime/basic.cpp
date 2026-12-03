@@ -151,6 +151,11 @@ void _bbVecBoundsEx(const char* function) {
 	boundsError(MultiLang::array_bounds_ex, MultiLang::array_bounds_ex_w);
 }
 
+void _bbNullFuncEx(const char* function) {
+	(void)function;
+	boundsError("Function pointer is null", L"Function pointer is null");
+}
+
 void _bbUndimArray(BBArray* array) {
 	if (void* t = array->data) {
 		if (array->elementType == BBTYPE_STR) {
@@ -586,6 +591,7 @@ void basic_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("_bbObjToHandle", _bbObjToHandle);
 	rtSym("_bbObjFromHandle", _bbObjFromHandle);
 	rtSym("_bbNullObjEx", _bbNullObjEx);
+	rtSym("_bbNullFuncEx", _bbNullFuncEx);
 	rtSym("_bbRestore", _bbRestore);
 	rtSym("_bbReadInt", _bbReadInt);
 	rtSym("_bbReadFloat", _bbReadFloat);
