@@ -84,6 +84,21 @@ bool Model::instancing_enabled = false;
 bool Model::any_instancing_opt_in = false;
 std::vector<Model::MeshQueue*> Model::pending_opaque;
 
+struct InstanceKey {
+	gxMesh* mesh;
+	int fv, vc, ft, tc;
+	Brush brush;
+
+	bool operator<(const InstanceKey& o)const {
+		if(mesh != o.mesh) return mesh < o.mesh;
+		if(fv != o.fv) return fv < o.fv;
+		if(vc != o.vc) return vc < o.vc;
+		if(ft != o.ft) return ft < o.ft;
+		if(tc != o.tc) return tc < o.tc;
+		return brush < o.brush;
+	}
+};
+
 static bool canInstanceBrush(const Brush& brush) {
 	const gxScene::RenderState& rs = brush.getRenderState();
 	if(rs.effect) return false;
@@ -242,38 +257,29 @@ void Model::flushOpaqueBatch() {
 	batch_opaque = false;
 	if(pending_opaque.empty()) return;
 
-	auto less = [](const MeshQueue* a, const MeshQueue* b) {
-		if(a->mesh != b->mesh) return a->mesh < b->mesh;
-		if(a->fv != b->fv) return a->fv < b->fv;
-		if(a->vc != b->vc) return a->vc < b->vc;
-		if(a->ft != b->ft) return a->ft < b->ft;
-		if(a->tc != b->tc) return a->tc < b->tc;
-		return a->brush < b->brush;
-	};
-	std::sort(pending_opaque.begin(), pending_opaque.end(), less);
+	std::map<InstanceKey, std::vector<MeshQueue*>> groups;
+	for(auto q : pending_opaque) {
+		InstanceKey key = { q->mesh, q->fv, q->vc, q->ft, q->tc, q->brush };
+		groups[key].push_back(q);
+	}
+	pending_opaque.clear();
 
 	static std::vector<float> instance_data;
-	for(size_t i = 0; i < pending_opaque.size(); ) {
-		size_t j = i + 1;
-		while(j < pending_opaque.size() && !less(pending_opaque[i], pending_opaque[j]) && !less(pending_opaque[j], pending_opaque[i])) {
-			++j;
-		}
+	for(auto& group : groups) {
+		std::vector<MeshQueue*>& items = group.second;
+		MeshQueue* first = items[0];
 
-		MeshQueue* first = pending_opaque[i];
-		size_t count = j - i;
-
-		if(count < 2) {
+		if(items.size() < 2) {
 			gx_scene->setWorldMatrix((gxScene::Matrix*)&first->owner->getRenderTform());
 			first->render();
 			delete first;
-			i = j;
 			continue;
 		}
 
 		instance_data.clear();
-		instance_data.reserve(count * 12);
-		for(size_t k = i; k < j; ++k) {
-			const Transform& t = pending_opaque[k]->owner->getRenderTform();
+		instance_data.reserve(items.size() * 12);
+		for(auto q : items) {
+			const Transform& t = q->owner->getRenderTform();
 			instance_data.push_back(t.m.i.x); instance_data.push_back(t.m.j.x); instance_data.push_back(t.m.k.x); instance_data.push_back(t.v.x);
 			instance_data.push_back(t.m.i.y); instance_data.push_back(t.m.j.y); instance_data.push_back(t.m.k.y); instance_data.push_back(t.v.y);
 			instance_data.push_back(t.m.i.z); instance_data.push_back(t.m.j.z); instance_data.push_back(t.m.k.z); instance_data.push_back(t.v.z);
@@ -283,21 +289,17 @@ void Model::flushOpaqueBatch() {
 		Sprite::flushStage();
 
 		if(gx_scene->renderInstanced(first->mesh, first->fv, first->vc, first->ft, first->tc,
-			instance_data.data(), (int)count)) {
-			for(size_t k = i; k < j; ++k) delete pending_opaque[k];
-			i = j;
+			instance_data.data(), (int)items.size())) {
+			for(auto q : items) delete q;
 			continue;
 		}
 
-		for(size_t k = i; k < j; ++k) {
-			MeshQueue* q = pending_opaque[k];
+		for(auto q : items) {
 			gx_scene->setWorldMatrix((gxScene::Matrix*)&q->owner->getRenderTform());
 			q->render();
 			delete q;
 		}
-		i = j;
 	}
-	pending_opaque.clear();
 }
 
 void Model::setEffect(gxEffect* e) {
