@@ -47,6 +47,33 @@ struct EntityInfo {
 };
 static std::unordered_map<Entity*, EntityInfo> entity_map;
 
+struct EntityCacheEntry {
+	Entity* entity;
+	bool alive;
+};
+static EntityCacheEntry entity_cache[256];
+
+static inline EntityCacheEntry& entityCacheSlot(Entity* e) {
+	return entity_cache[(reinterpret_cast<size_t>(e) >> 4) & 255];
+}
+
+static inline void cacheEntityAlive(Entity* e, bool alive) {
+	EntityCacheEntry& c = entityCacheSlot(e);
+	c.entity = e;
+	c.alive = alive;
+}
+
+static inline bool entityIsAlive(Entity* e) {
+	EntityCacheEntry& c = entityCacheSlot(e);
+	if (c.entity == e) return c.alive;
+
+	auto it = entity_map.find(e);
+	bool alive = it != entity_map.end() && it->second.alive;
+	c.entity = e;
+	c.alive = alive;
+	return alive;
+}
+
 static Listener* listener;
 
 static bool stats_mode;
@@ -92,10 +119,9 @@ static inline void debugBrush(Brush* b, const char* function) {
 }
 
 static inline bool debugEntity(Entity* e, const char* function) {
+	if (entityIsAlive(e)) return true;
+
 	auto it = entity_map.find(e);
-	if (it != entity_map.end() && it->second.alive) {
-		return true;
-	}
 	std::string name = "(unknown)";
 	if (it != entity_map.end()) {
 		name = it->second.name.empty() ? "(unnamed)" : it->second.name;
@@ -107,11 +133,8 @@ static inline bool debugEntity(Entity* e, const char* function) {
 
 static inline void debugParent(Entity* e, const char* function) {
 	debug3d(function);
-	if (e) {
-		auto it = entity_map.find(e);
-		if (it == entity_map.end() || !it->second.alive) {
-			ErrorLog(function, MultiLang::parent_entity_not_exist);
-		}
+	if (e && !entityIsAlive(e)) {
+		ErrorLog(function, MultiLang::parent_entity_not_exist);
 	}
 }
 
@@ -218,6 +241,7 @@ static void collapseMesh(MeshModel* mesh, Entity* e) {
 static void insert(Entity* e) {
 	//if (debug) entity_set.insert(e);
 	entity_map[e] = { "", true, "" };
+	cacheEntityAlive(e, true);
 	e->setVisible(true);
 	e->setEnabled(true);
 	e->getObject()->reset();
@@ -229,7 +253,6 @@ static void insert(Entity* e) {
 static Entity* insertEntity(Entity* e, Entity* p) {
 	e->setParent(p);
 	insert(e);
-	entity_map[e] = { "", true, "" };
 	return e;
 }
 
@@ -252,6 +275,7 @@ static void erase(Entity* e) {
 	if (it != entity_map.end()) {
 		it->second.alive = false;
 	}
+	cacheEntityAlive(e, false);
 	//if (debug) entity_set.erase(e);
 }
 
@@ -1828,8 +1852,7 @@ void  bbFreeEntity(Entity* e) {
 
 
 int bbEntityExist(Entity* e) {
-	auto it = entity_map.find(e);
-	return (it != entity_map.end() && it->second.alive) ? 1 : 0;
+	return entityIsAlive(e) ? 1 : 0;
 }
 
 void  bbHideEntity(Entity* e) {
@@ -2610,6 +2633,7 @@ void bbClearScene(int id) {
 	if (!s) return;
 	while (!s->members.empty()) {
 		Entity* e = *s->members.begin();
+		erase(e);
 		delete e;
 	}
 	delete s;

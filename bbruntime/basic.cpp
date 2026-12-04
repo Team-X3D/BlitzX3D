@@ -96,7 +96,9 @@ int _bbStrToInt(BBStr* s) {
 }
 
 BBStr* _bbStrFromInt(int n) {
-	return new BBStr(std::to_string(n));
+	char buf[16];
+	auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), n);
+	return new BBStr(buf, ptr - buf);
 }
 
 float _bbStrToFloat(BBStr* s) {

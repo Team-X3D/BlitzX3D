@@ -623,13 +623,13 @@ void gxScene::setRenderState(const RenderState& rs) {
 	int fxChanged = rs.fx ^ fx;
 	fx = rs.fx;
 
-	setLights();
-	setAmbient();
-
 	if (lastRenderStateValid && memcmp(&rs, &lastRenderState, sizeof(rs)) == 0) {
 		setFogMode();
 		return;
 	}
+
+	setLights();
+	setAmbient();
 
 	bool setmat = false;
 	if (memcmp(rs.color, &material.Diffuse.r, 12)) {

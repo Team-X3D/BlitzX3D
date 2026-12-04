@@ -339,7 +339,6 @@ void MeshModel::renderQueue(int type) {
 
 Surface* MeshModel::createSurface(const Brush& b) {
 	return rep->createSurface(b);
-	--brush_changes;
 }
 
 void MeshModel::flipTriangles() {

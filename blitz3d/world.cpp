@@ -412,6 +412,7 @@ static std::priority_queue<Model*, std::vector<Model*>, OrderComp> ord_que;
 static std::priority_queue<Camera*, std::vector<Camera*>, OrderComp> cam_que;
 
 static std::priority_queue<Model*, std::vector<Model*>, TransComp> transparents;
+static std::vector<std::pair<float, Model*>> transparent_order;
 
 void World::capture() {
 
@@ -598,11 +599,18 @@ void World::renderEntity(Camera* cam, Entity* target, float tween) {
 }
 
 void World::flushTransparent() {
-	std::sort(transparents.begin(), transparents.end(), [](const Model* a, const Model* b) {
-			float da = cam_tform.v.distance(a->getRenderTform().v);
-			float db = cam_tform.v.distance(b->getRenderTform().v);
-			return da > db; 
-		});
+	if(transparents.size() > 1) {
+		transparent_order.clear();
+		transparent_order.reserve(transparents.size());
+		for(Model* mod : transparents) {
+			transparent_order.push_back({ cam_tform.v.distance(mod->getRenderTform().v), mod });
+		}
+		std::sort(transparent_order.begin(), transparent_order.end(),
+			[](const std::pair<float, Model*>& a, const std::pair<float, Model*>& b) {
+				return a.first > b.first;
+			});
+		for(size_t k = 0; k < transparents.size(); ++k) transparents[k] = transparent_order[k].second;
+	}
 	bool local = true;
 	for (auto mod : transparents) {
 		if (mod->getRenderSpace() == Model::RENDER_SPACE_LOCAL) {
