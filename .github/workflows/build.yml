@@ -40,6 +40,29 @@ jobs:
           choco install directx-sdk -y --no-progress
           "DXSDK_DIR=C:\Program Files (x86)\Microsoft DirectX SDK (June 2010)\" >> $env:GITHUB_ENV
 
+      - name: Cache LLVM-C.dll
+        id: llvmc
+        uses: actions/cache@v4
+        with:
+          path: vendor/llvm32/bin/LLVM-C.dll
+          key: llvm-c-21.1.8-win32
+
+      - name: Fetch LLVM-C.dll (LLVM 21.1.8 win32)
+        if: steps.llvmc.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $url = 'https://github.com/llvm/llvm-project/releases/download/llvmorg-21.1.8/LLVM-21.1.8-win32.exe'
+          $sha = '0492c5c292e515ebbbc2533671e54c5895fe209e534812313f64257407233181'
+          $exe = Join-Path $env:RUNNER_TEMP 'LLVM-21.1.8-win32.exe'
+          Invoke-WebRequest -Uri $url -OutFile $exe
+          if ((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower() -ne $sha) { throw "LLVM installer checksum mismatch" }
+          $tmp = Join-Path $env:RUNNER_TEMP 'llvm-extract'
+          7z e -y "-o$tmp" $exe LLVM-C.dll -r
+          $dll = Join-Path $tmp 'LLVM-C.dll'
+          if (-not (Test-Path $dll)) { throw "LLVM-C.dll not found inside the installer" }
+          New-Item -ItemType Directory -Force -Path vendor/llvm32/bin | Out-Null
+          Copy-Item $dll vendor/llvm32/bin/LLVM-C.dll
+
       - name: Restore NuGet packages
         run: nuget restore "${{ steps.sln.outputs.path }}"
 
