@@ -19,8 +19,8 @@ static bool socketUnusable(int error) {
 	return error == WSAENOTSOCK || error == WSAESHUTDOWN;
 }
 
-static bool tcpConnectionLost(int error) {
-	return socketUnusable(error) || error == WSAECONNRESET || error == WSAECONNABORTED || error == WSAENOTCONN || error == WSAENETRESET || error == WSAETIMEDOUT;
+static bool tcpErrorFatal(int error) {
+	return error != WSAEWOULDBLOCK && error != WSAEINTR && error != WSAENOBUFS && error != WSAEINPROGRESS;
 }
 
 static void close(SOCKET sock, int e) {
@@ -200,11 +200,12 @@ public:
 	~TCPServer();
 
 	TCPStream* accept();
+	int getError();
 
 	void remove(TCPStream* s);
 
 private:
-	int e;
+	int e, last_error;
 	SOCKET sock;
 	std::set<TCPStream*> accepted_set;
 };
@@ -240,17 +241,17 @@ int TCPStream::read(char* buff, int size) {
 		fd_set fd = { 1,sock };
 		timeval tv = { dt / 1000,(dt % 1000) * 1000 };
 		int n = ::select(0, &fd, 0, 0, &tv);
-		if (n == 0) break;
+		if (n == 0) { if (read_timeout > 0) last_error = WSAETIMEDOUT; break; }
 		if (n == SOCKET_ERROR) {
 			last_error = WSAGetLastError();
-			if (tcpConnectionLost(last_error)) e = -1;
+			if (tcpErrorFatal(last_error)) e = -1;
 			break;
 		}
 		n = ::recv(sock, b, l - b, 0);
 		if (n == 0) { e = 1; break; }
 		if (n == SOCKET_ERROR) {
 			last_error = WSAGetLastError();
-			if (tcpConnectionLost(last_error)) e = -1;
+			if (tcpErrorFatal(last_error)) e = -1;
 			break;
 		}
 		b += n;
@@ -264,7 +265,7 @@ int TCPStream::write(const char* buff, int size) {
 	int n = ::send(sock, buff, size, 0);
 	if (n == SOCKET_ERROR) {
 		last_error = WSAGetLastError();
-		if (tcpConnectionLost(last_error)) e = -1;
+		if (tcpErrorFatal(last_error)) e = -1;
 		return 0;
 	}
 	return n;
@@ -277,7 +278,7 @@ int TCPStream::avail() {
 	int n = ::ioctlsocket(sock, FIONREAD, &t);
 	if (n == SOCKET_ERROR) {
 		last_error = WSAGetLastError();
-		if (tcpConnectionLost(last_error)) e = -1;
+		if (tcpErrorFatal(last_error)) e = -1;
 		return 0;
 	}
 	return (int)t;
@@ -291,14 +292,14 @@ int TCPStream::eof() {
 	int n = ::select(0, &fd, 0, 0, &tv);
 	if (n == SOCKET_ERROR) {
 		last_error = WSAGetLastError();
-		if (tcpConnectionLost(last_error)) e = -1;
+		if (tcpErrorFatal(last_error)) e = -1;
 	} else if (n == 1) {
 		char byte;
 		n = ::recv(sock, &byte, 1, MSG_PEEK);
 		if (n == 0) e = 1;
 		else if (n == SOCKET_ERROR) {
 			last_error = WSAGetLastError();
-			if (tcpConnectionLost(last_error)) e = -1;
+			if (tcpErrorFatal(last_error)) e = -1;
 		}
 	}
 	return e;
@@ -316,7 +317,7 @@ int TCPStream::getError() {
 	return last_error;
 }
 
-TCPServer::TCPServer(SOCKET s) :sock(s), e(0) {
+TCPServer::TCPServer(SOCKET s) :sock(s), e(0), last_error(0) {
 }
 
 TCPServer::~TCPServer() {
@@ -326,17 +327,20 @@ TCPServer::~TCPServer() {
 
 TCPStream* TCPServer::accept() {
 	if (e) return 0;
+	last_error = 0;
 	fd_set fd = { 1,sock };
 	timeval tv = { accept_timeout / 1000,(accept_timeout % 1000) * 1000 };
 	int n = ::select(0, &fd, 0, 0, &tv);
-	if (n == 0) return 0;
+	if (n == 0) { if (accept_timeout > 0) last_error = WSAETIMEDOUT; return 0; }
 	if (n == SOCKET_ERROR) {
-		if (socketUnusable(WSAGetLastError())) e = -1;
+		last_error = WSAGetLastError();
+		if (tcpErrorFatal(last_error)) e = -1;
 		return 0;
 	}
 	SOCKET t = ::accept(sock, 0, 0);
 	if (t == INVALID_SOCKET) {
-		if (socketUnusable(WSAGetLastError())) e = -1;
+		last_error = WSAGetLastError();
+		if (tcpErrorFatal(last_error) && last_error != WSAECONNRESET) e = -1;
 		return 0;
 	}
 	TCPStream* s = new TCPStream(t, this);
@@ -346,6 +350,10 @@ TCPStream* TCPServer::accept() {
 
 void TCPServer::remove(TCPStream* s) {
 	accepted_set.erase(s);
+}
+
+int TCPServer::getError() {
+	return last_error;
 }
 
 static inline void debugUDPStream(UDPStream* p, const char* function) {
@@ -529,6 +537,11 @@ TCPStream* bbAcceptTCPStream(TCPServer* server) {
 		return tcp;
 	}
 	return 0;
+}
+
+int bbTCPServerError(TCPServer* server) {
+	debugTCPServer(server, "TCPServerError");
+	return server->getError();
 }
 
 int bbTCPStreamIP(TCPStream* p) {
@@ -815,6 +828,7 @@ void sockets_link(void(*rtSym)(const char*, void*)) {
 	rtSym("%CreateTCPServer%port", bbCreateTCPServer);
 	rtSym("CloseTCPServer%tcp_server", bbCloseTCPServer);
 	rtSym("%AcceptTCPStream%tcp_server", bbAcceptTCPStream);
+	rtSym("%TCPServerError%tcp_server", bbTCPServerError);
 	rtSym("%TCPStreamIP%tcp_stream", bbTCPStreamIP);
 	rtSym("%TCPStreamPort%tcp_stream", bbTCPStreamPort);
 	rtSym("%TCPStreamError%tcp_stream", bbTCPStreamError);
