@@ -1683,7 +1683,18 @@ bool gxCanvas::lock() const {
                 if (FAILED(hr)) return false;
             }
 
-            hr = graphics->dir3dDev->GetRenderTargetData(surf, t_surf);
+            IDirect3DSurface9* readSurf = surf;
+            IDirect3DSurface9* resolved = nullptr;
+            if (desc.MultiSampleType != D3DMULTISAMPLE_NONE) {
+                hr = graphics->dir3dDev->CreateRenderTarget(desc.Width, desc.Height, desc.Format, D3DMULTISAMPLE_NONE, 0, FALSE, &resolved, nullptr);
+                if (FAILED(hr)) return false;
+                hr = graphics->dir3dDev->StretchRect(surf, nullptr, resolved, nullptr, D3DTEXF_NONE);
+                if (FAILED(hr)) { resolved->Release(); return false; }
+                readSurf = resolved;
+            }
+
+            hr = graphics->dir3dDev->GetRenderTargetData(readSurf, t_surf);
+            if (resolved) resolved->Release();
             if (FAILED(hr)) return false;
 
             D3DLOCKED_RECT lr;
@@ -1715,7 +1726,9 @@ void gxCanvas::unlock() const {
         if (lock_is_rt) {
             if (t_surf) {
                 t_surf->UnlockRect();
-                graphics->dir3dDev->UpdateSurface(t_surf, nullptr, surf, nullptr);
+                D3DSURFACE_DESC desc;
+                if (SUCCEEDED(surf->GetDesc(&desc)) && desc.MultiSampleType == D3DMULTISAMPLE_NONE)
+                    graphics->dir3dDev->UpdateSurface(t_surf, nullptr, surf, nullptr);
             }
         }
         else {

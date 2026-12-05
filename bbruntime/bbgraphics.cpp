@@ -568,8 +568,10 @@ static void materializeTForm(bbImage* i)
 
 static bool saveCanvas(gxCanvas* c, const std::string& f)
 {
+    if (!c->lock()) return false;
+
     std::ofstream out(f.c_str(), std::ios::binary);
-    if (!out.good()) return false;
+    if (!out.good()) { c->unlock(); return false; }
 
     int tempsize = (c->getWidth() * 3 + 3) & ~3;
 
@@ -590,7 +592,6 @@ static bool saveCanvas(gxCanvas* c, const std::string& f)
     unsigned char* temp = new unsigned char[tempsize];
     memset(temp, 0, tempsize);
 
-    c->lock();
     for (int y = c->getHeight() - 1; y >= 0; --y)
     {
         unsigned char* dest = temp;
