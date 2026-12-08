@@ -3,7 +3,7 @@
 
 #include <string>
 
-#define BLITZIDE_VERSION "V1.7.6"
+#define BLITZIDE_VERSION "V1.7.7"
 
 class App;
 
