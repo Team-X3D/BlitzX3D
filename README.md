@@ -33,20 +33,32 @@ Need help, have a question, or found a problem?
 - Upgraded audio system now powered by BASS for improved compatibility, stability, and sound quality.
 - "Faster than old Blitz3D" 
 
-### Used in
-* [**SCP – Terror Hunt**](https://www.moddb.com/mods/scp-terror-hunt-mod)
-* [**SCP – Containment Breach Ultimate Edition Reborn 1.6**](https://github.com/SnoeGit/scpcb-ue-my)
-* [**SCP – Janitorial Work**](https://www.moddb.com/mods/scp-janitorial-work)
-* [**SCP – Containment Breach Amended**](https://www.moddb.com/mods/scp-amended1)
-* [**SCP – Containment Breach Inclemency**](https://www.moddb.com/mods/cb-inclemency)
-* [**SCP – Treachery**](https://www.moddb.com/mods/treachery)
-* [**SCP – Chaos Containment**](https://www.moddb.com/mods/scp-chaos-containment)
-* [**YOU ARE NOT IMPORTANT**](https://www.moddb.com/mods/you-are-not-important)
+## Used in
 
-### Verified & total support for
-* [**Stranded II**](https://www.unrealsoftware.de/game_stranded2.php)
-* [**Hard Time**](https://www.mdickie.com/prev_hardtime.htm)
-* [**SCP – Containment Breach 1.3.12 (Community Preservation Project)**](https://github.com/SCP-CB-CPP/scpcb/tree/bx3d)
+| Project | Link |
+|---|---|
+| **SCP - Terror Hunt** | [ModDB](https://www.moddb.com/mods/scp-terror-hunt-mod) |
+| **SCP - Janitorial Work** | [ModDB](https://www.moddb.com/mods/scp-janitorial-work) |
+| **SCP - Chaos Containment** | [ModDB](https://www.moddb.com/mods/scp-chaos-containment) |
+| **YOU ARE NOT IMPORTANT** | [ModDB](https://www.moddb.com/mods/you-are-not-important) |
+
+> [!NOTE]
+> The projects below use a separate fork of X3D. Issues you run into with them may not be present in BlitzX3D!
+
+| Project | Link |
+|---|---|
+| **SCP - Containment Breach Ultimate Edition Reborn 1.6** | [GitHub](https://github.com/SnoeGit/scpcb-ue-my) |
+| **SCP - Containment Breach Amended** | [ModDB](https://www.moddb.com/mods/scp-amended1) |
+| **SCP - Containment Breach Inclemency** | [ModDB](https://www.moddb.com/mods/cb-inclemency) |
+| **SCP - Treachery** | [ModDB](https://www.moddb.com/mods/treachery) |
+
+## Verified & total support
+
+| Game | Link |
+|---|---|
+| **Stranded II** | [Unreal Software](https://www.unrealsoftware.de/game_stranded2.php) |
+| **Hard Time** | [MDickie](https://www.mdickie.com/prev_hardtime.htm) |
+| **SCP - Containment Breach 1.3.12** <br><sub>Community Preservation Project</sub> | [GitHub](https://github.com/SCP-CB-CPP/scpcb/tree/bx3d) |
 
 ---
 
