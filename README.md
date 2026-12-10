@@ -40,6 +40,7 @@ Need help, have a question, or found a problem?
 | **SCP - Terror Hunt** | [ModDB](https://www.moddb.com/mods/scp-terror-hunt-mod) |
 | **SCP - Janitorial Work** | [ModDB](https://www.moddb.com/mods/scp-janitorial-work) |
 | **SCP - Chaos Containment** | [ModDB](https://www.moddb.com/mods/scp-chaos-containment) |
+| **SCP - Containment Breach Inclemency** | [ModDB](https://www.moddb.com/mods/cb-inclemency) |
 
 > [!NOTE]
 > The projects below use a separate fork of X3D. Issues you run into with them may not be present in BlitzX3D!
@@ -48,7 +49,6 @@ Need help, have a question, or found a problem?
 |---|---|
 | **SCP - Containment Breach Ultimate Edition Reborn 1.6** | [GitHub](https://github.com/SnoeGit/scpcb-ue-my) |
 | **SCP - Containment Breach Amended** | [ModDB](https://www.moddb.com/mods/scp-amended1) |
-| **SCP - Containment Breach Inclemency** | [ModDB](https://www.moddb.com/mods/cb-inclemency) |
 | **SCP - Treachery** | [ModDB](https://www.moddb.com/mods/treachery) |
 | **YOU ARE NOT IMPORTANT** | [ModDB](https://www.moddb.com/mods/you-are-not-important) |
 
