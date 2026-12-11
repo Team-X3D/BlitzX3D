@@ -22,6 +22,7 @@
 #include "../blitz3d/loader_x.h"
 #include "../blitz3d/loader_3ds.h"
 #include "../blitz3d/loader_b3d.h"
+#include "../blitz3d/loader_fbx.h"
 #include "../blitz3d/md2model.h"
 #include "../blitz3d/q3bspmodel.h"
 #include "../blitz3d/meshutil.h"
@@ -42,6 +43,10 @@ extern sdlFileSystem* sdl_filesys;
 static int tri_count;
 static World* world;
 
+World* bbGetWorld() {
+	return world;
+}
+
 static std::unordered_set<Brush*> brush_set;
 std::unordered_set<Texture*> texture_set;
 struct EntityInfo {
@@ -50,6 +55,33 @@ struct EntityInfo {
 	std::string filename;
 };
 static std::unordered_map<Entity*, EntityInfo> entity_map;
+
+struct EntityCacheEntry {
+	Entity* entity;
+	bool alive;
+};
+static EntityCacheEntry entity_cache[256];
+
+static inline EntityCacheEntry& entityCacheSlot(Entity* e) {
+	return entity_cache[(reinterpret_cast<size_t>(e) >> 4) & 255];
+}
+
+static inline void cacheEntityAlive(Entity* e, bool alive) {
+	EntityCacheEntry& c = entityCacheSlot(e);
+	c.entity = e;
+	c.alive = alive;
+}
+
+static inline bool entityIsAlive(Entity* e) {
+	EntityCacheEntry& c = entityCacheSlot(e);
+	if (c.entity == e) return c.alive;
+
+	auto it = entity_map.find(e);
+	bool alive = it != entity_map.end() && it->second.alive;
+	c.entity = e;
+	c.alive = alive;
+	return alive;
+}
 
 static Listener* listener;
 
@@ -67,6 +99,7 @@ extern float stats3d[10];
 static Loader_X loader_x;
 static Loader_3DS loader_3ds;
 static Loader_B3D loader_b3d;
+static Loader_FBX loader_fbx;
 
 static std::map<std::string, Transform> loader_mat_map;
 static std::mutex loader_mat_mutex;
@@ -102,10 +135,9 @@ static void cancelAllPending();
 
 static inline bool debugEntity(Entity* e, const char* function) {
 	resolvePendingEntity(e);
+	if (entityIsAlive(e)) return true;
+
 	auto it = entity_map.find(e);
-	if (it != entity_map.end() && it->second.alive) {
-		return true;
-	}
 	std::string name = "(unknown)";
 	if (it != entity_map.end()) {
 		name = it->second.name.empty() ? "(unnamed)" : it->second.name;
@@ -119,8 +151,7 @@ static inline void debugParent(Entity* e, const char* function) {
 	debug3d(function);
 	if (e) {
 		resolvePendingEntity(e);
-		auto it = entity_map.find(e);
-		if (it == entity_map.end() || !it->second.alive) {
+		if (!entityIsAlive(e)) {
 			ErrorLog(function, MultiLang::parent_entity_not_exist);
 		}
 	}
@@ -202,6 +233,7 @@ static Entity* loadEntity(std::string t, int hint) {
 	if (ext == "x") l = &loader_x;
 	else if (ext == "3ds") l = &loader_3ds;
 	else if (ext == "b3d") l = &loader_b3d;
+	else if (ext == "fbx") l = &loader_fbx;
 	else return 0;
 
 	Transform conv;
@@ -376,6 +408,7 @@ static void collapseMesh(MeshModel* mesh, Entity* e) {
 static void insert(Entity* e) {
 	//if (debug) entity_set.insert(e);
 	entity_map[e] = { "", true, "" };
+	cacheEntityAlive(e, true);
 	e->setVisible(true);
 	e->setEnabled(true);
 	e->getObject()->reset();
@@ -387,7 +420,6 @@ static void insert(Entity* e) {
 static Entity* insertEntity(Entity* e, Entity* p) {
 	e->setParent(p);
 	insert(e);
-	entity_map[e] = { "", true, "" };
 	return e;
 }
 
@@ -500,7 +532,12 @@ static void erase(Entity* e) {
 		erase(p);
 	}
 	if (e->getListener()) listener = 0;
-	entity_map.erase(e);
+	auto it = entity_map.find(e);
+	if (it != entity_map.end()) {
+		it->second.alive = false;
+	}
+	cacheEntityAlive(e, false);
+	//if (debug) entity_set.erase(e);
 }
 
 static Entity* findChild(Entity* e, const std::string& t) {
@@ -544,6 +581,11 @@ void bbGpuSkinning(int enable) {
 	MeshModel::setGpuSkinningEnabled(!!enable);
 	if (enable && sdl_graphics) sdl_graphics->ensureSkinningShader();
 	*/
+}
+
+void bbMeshInstancing(int enable) {
+	debug3d("MeshInstancing");
+	Model::setInstancingEnabled(!!enable);
 }
 
 void bbWBuffer(int enable) {
@@ -727,16 +769,17 @@ int bbAvailVirtual() {
 typedef BBStr* (*BBPathMutator)(BBStr*);
 static BBPathMutator pathMutator = nullptr;
 
-void bbSetTextureLoadPathMutator(void* handler) {
-	pathMutator = reinterpret_cast<BBPathMutator>(handler);
-}
-
 static std::string applyPathMutator(const std::string& path) {
 	if (!pathMutator) return path;
 	BBStr* r = pathMutator(new BBStr(path));
 	std::string out = r ? *r : path;
 	delete r;
 	return out;
+}
+
+void bbSetTextureLoadPathMutator(void* handler) {
+	pathMutator = reinterpret_cast<BBPathMutator>(handler);
+	CachedTexture::setPathMutator(pathMutator ? applyPathMutator : nullptr);
 }
 
 Texture* bbLoadTexture(BBStr* file, int flags) {
@@ -2082,8 +2125,7 @@ void  bbFreeEntity(Entity* e) {
 
 
 int bbEntityExist(Entity* e) {
-	auto it = entity_map.find(e);
-	return (it != entity_map.end() && it->second.alive) ? 1 : 0;
+	return entityIsAlive(e) ? 1 : 0;
 }
 
 void  bbHideEntity(Entity* e) {
@@ -2334,6 +2376,12 @@ void  bbEntityBlend(Model* m, int blend) {
 void  bbEntityFX(Model* m, int fx) {
 	debugModel(m, "EntityFX");
 	m->setFX(fx);
+}
+
+int bbEntityInstancing(Model* m, int enable) {
+	debugModel(m, "EntityInstancing");
+	m->setInstancingOptIn(!!enable);
+	return m->supportsInstancing() ? 1 : 0;
 }
 
 int bbEntityColorR(Model* m) {
@@ -2860,6 +2908,7 @@ void bbClearScene(int id) {
 	if (!s) return;
 	while (!s->members.empty()) {
 		Entity* e = *s->members.begin();
+		erase(e);
 		delete e;
 	}
 	delete s;
@@ -2893,6 +2942,7 @@ void blitz3d_open() {
 		loader_mat_map.clear();
 		loader_mat_map["x"] = Transform();
 		loader_mat_map["3ds"] = Transform(Matrix(Vector(1, 0, 0), Vector(0, 0, 1), Vector(0, 1, 0)));
+		loader_mat_map["fbx"] = Transform();
 	}
 	listener = 0;
 	stats_mode = false;
@@ -2916,6 +2966,7 @@ void blitz3d_close() {
 bool blitz3d_create() {
 	tri_count = 0;
 	sdl_scene = 0; world = 0;
+	Model::setInstancingEnabled(false);
 	return true;
 }
 
@@ -2929,6 +2980,7 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("LoaderMatrix$file_ext#xx#xy#xz#yx#yy#yz#zx#zy#zz", bbLoaderMatrix);
 	rtSym("HWMultiTex%enable", bbHWMultiTex);
 	rtSym("GpuSkinning%enable", bbGpuSkinning);
+	rtSym("MeshInstancing%enable", bbMeshInstancing);
 	rtSym("%HWTexUnits", bbHWTexUnits);
 	rtSym("%GfxDriverCaps3D", bbGfxDriverCaps3D);
 	rtSym("WBuffer%enable", bbWBuffer);
@@ -3264,6 +3316,7 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("#GetEntityAlpha%entity", bbGetEntityAlpha);
 	rtSym("%GetEntityBlend%entity", bbGetEntityBlend);
 	rtSym("EntityFX%entity%fx", bbEntityFX);
+	rtSym("%EntityInstancing%entity%enable", bbEntityInstancing);
 	rtSym("EntityAutoFade%entity#near#far", bbEntityAutoFade);
 	rtSym("EntityOrder%entity%order", bbEntityOrder);
 	rtSym("HideEntity%entity", bbHideEntity);

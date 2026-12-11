@@ -227,6 +227,12 @@ CachedTexture::CachedTexture(int w, int h, int flags, int cnt) :
 	rep(new Rep(w, h, flags, cnt)) {
 }
 
+std::string CachedTexture::mutatePath(const std::string& f) {
+	if (!pathMutator) return f;
+	std::string mutated = pathMutator(f);
+	return mutated.empty() ? f : mutated;
+}
+
 CachedTexture::CachedTexture(const std::string& f_, int flags, int w, int h, int first, int cnt) {
 	std::string f = f_;
 	if (f.substr(0, 2) == ".\\") f = f.substr(2);
@@ -237,15 +243,13 @@ CachedTexture::CachedTexture(const std::string& f_, int flags, int w, int h, int
 		mutator = pathMutator;
 	}
 
-	std::string t;
-	if (path.size()) {
-		t = path + tolower(filenamefile(f));
-	}
-	else if (mutator) {
+	if (path.size()) f = path + filenamefile(f);
+	std::string t = f;
+	if (mutator) {
 		std::string mutated = mutator(f);
-		if (!mutated.empty()) t = tolower(fullfilename(mutated));
+		if (!mutated.empty()) t = mutated;
 	}
-	if (t.empty()) t = tolower(fullfilename(f));
+	t = tolower(fullfilename(t));
 
 	std::lock_guard<std::mutex> lock(rep_mutex);
 	if (rep = findRep(t, flags, w, h, first, cnt)) return;

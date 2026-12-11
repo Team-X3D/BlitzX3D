@@ -1,6 +1,10 @@
 #include "std.h"
 #include "surface.h"
 
+#include <cmath>
+#include <cstdint>
+#include <unordered_map>
+
 extern sdlGraphics* sdl_graphics;
 
 static Surface::Monitor nop_mon;
@@ -63,10 +67,48 @@ void Surface::addTriangles(const std::vector<Triangle>& tris) {
 	triangles.insert(triangles.end(), tris.begin(), tris.end());
 }
 
+namespace {
+struct WeldKey {
+	int64_t x, y, z;
+
+	bool operator==(const WeldKey& t)const {
+		return x == t.x && y == t.y && z == t.z;
+	}
+};
+
+struct WeldKeyHash {
+	size_t operator()(const WeldKey& k)const {
+		std::hash<int64_t> hasher;
+		size_t h = hasher(k.x);
+		h ^= hasher(k.y) + 0x9e3779b9u + (h << 6) + (h >> 2);
+		h ^= hasher(k.z) + 0x9e3779b9u + (h << 6) + (h >> 2);
+		return h;
+	}
+};
+
+int64_t weldCoord(float v) {
+	if(!std::isfinite(v)) return 0;
+	double q = std::round((double)v / (double)EPSILON);
+	if(q <= -9.0e18) return -9000000000000000000LL;
+	if(q >= 9.0e18) return 9000000000000000000LL;
+	return (int64_t)q;
+}
+
+WeldKey weldKey(const Vector& v) {
+	return { weldCoord(v.x), weldCoord(v.y), weldCoord(v.z) };
+}
+}
+
 void Surface::updateNormals() {
-	int k;
-	std::map<Vector, Vector> norm_map;
-	for(k = 0; k < triangles.size(); ++k) {
+	std::unordered_map<WeldKey, Vector, WeldKeyHash> norm_map;
+	norm_map.reserve(vertices.size());
+
+	std::vector<WeldKey> keys(vertices.size());
+	for(size_t k = 0; k < vertices.size(); ++k) {
+		keys[k] = weldKey(vertices[k].coords);
+	}
+
+	for(size_t k = 0; k < triangles.size(); ++k) {
 		const Triangle& t = triangles[k];
 		const Vector& v0 = vertices[t.verts[0]].coords;
 		const Vector& v1 = vertices[t.verts[1]].coords;
@@ -74,13 +116,16 @@ void Surface::updateNormals() {
 		Vector n = (v1 - v0).cross(v2 - v0);
 		if(n.length() <= EPSILON) continue;
 		n.normalize();
-		norm_map[v0] += n;
-		norm_map[v1] += n;
-		norm_map[v2] += n;
+		norm_map[keys[t.verts[0]]] += n;
+		norm_map[keys[t.verts[1]]] += n;
+		norm_map[keys[t.verts[2]]] += n;
 	}
-	for(k = 0; k < vertices.size(); ++k) {
-		Vertex* v = &vertices[k];
-		v->normal = norm_map[v->coords].normalized();
+
+	for(auto& kv : norm_map) kv.second.normalize();
+
+	for(size_t k = 0; k < vertices.size(); ++k) {
+		auto it = norm_map.find(keys[k]);
+		vertices[k].normal = it != norm_map.end() ? it->second : Vector();
 	}
 }
 

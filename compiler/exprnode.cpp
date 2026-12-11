@@ -280,6 +280,7 @@ ExprNode* CallIndirectNode::semant(Environ* e) {
 TNode* CallIndirectNode::translate(Codegen* g) {
 
 	TNode* l = funcExpr->translate(g);
+	l = jumpf(l, "__bbNullFuncEx");
 	TNode* r = exprs->translate(g, false);
 
 	TNode* t;
@@ -399,7 +400,7 @@ StringConstNode::StringConstNode(const std::string& s) :value(s) {
 TNode* StringConstNode::translate(Codegen* g) {
 	std::string lab = genLabel();
 	g->s_data(value, lab);
-	TNode* t = call("__bbStrConst", global(lab));
+	TNode* t = call("__bbStrConst", global(lab), iconst((int)value.size()));
 	t->vkind = VK_PTR;
 	return t;
 }

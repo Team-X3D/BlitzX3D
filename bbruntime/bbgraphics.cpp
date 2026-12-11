@@ -567,10 +567,36 @@ static sdlCanvas* tformCanvas(sdlCanvas* c, float m[2][2], int x_handle, int y_h
     return t;
 }
 
+static void materializeTForm(bbImage* i)
+{
+    if (i->isTFormIdentity()) return;
+
+    float m[2][2] = {
+        { i->tform[0][0], i->tform[0][1] },
+        { i->tform[1][0], i->tform[1][1] }
+    };
+    float sx = i->drawScaleX, sy = i->drawScaleY;
+
+    const std::vector<sdlCanvas*>& f = i->getFrames();
+    for (int k = 0; k < (int)f.size(); ++k)
+    {
+        sdlCanvas* c = f[k];
+        int hx, hy; c->getHandle(&hx, &hy);
+        sdlCanvas* t = tformCanvas(c, m, hx, hy);
+        i->replaceFrame(k, t);
+        t->backup();
+    }
+
+    i->drawScaleX = sx;
+    i->drawScaleY = sy;
+}
+
 static bool saveCanvas(sdlCanvas* c, const std::string& f)
 {
+    if (!c->lock()) return false;
+
     std::ofstream out(f.c_str(), std::ios::binary);
-    if (!out.good()) return false;
+    if (!out.good()) { c->unlock(); return false; }
 
     int tempsize = (c->getWidth() * 3 + 3) & ~3;
 
@@ -591,7 +617,6 @@ static bool saveCanvas(sdlCanvas* c, const std::string& f)
     unsigned char* temp = new unsigned char[tempsize];
     memset(temp, 0, tempsize);
 
-    c->lock();
     for (int y = c->getHeight() - 1; y >= 0; --y)
     {
         unsigned char* dest = temp;
@@ -1050,12 +1075,16 @@ void bbWritePixel(int x, int y, int argb, sdlCanvas* buff)
 
 int bbReadPixelFast(int x, int y, sdlCanvas* buff)
 {
-    return (buff ? buff : sdl_canvas)->getPixelFast(x, y);
+    sdlCanvas* c = buff ? buff : sdl_canvas;
+    if (!c->isLocked()) return 0;
+    return c->getPixelFast(x, y);
 }
 
 void bbWritePixelFast(int x, int y, int argb, sdlCanvas* buff)
 {
-    (buff ? buff : sdl_canvas)->setPixelFast(x, y, argb);
+    sdlCanvas* c = buff ? buff : sdl_canvas;
+    if (!c->isLocked()) return;
+    c->setPixelFast(x, y, argb);
 }
 
 void bbCopyPixel(int src_x, int src_y, sdlCanvas* src, int dest_x, int dest_y, sdlCanvas* buff)
@@ -1065,7 +1094,10 @@ void bbCopyPixel(int src_x, int src_y, sdlCanvas* src, int dest_x, int dest_y, s
 
 void bbCopyPixelFast(int src_x, int src_y, sdlCanvas* src, int dest_x, int dest_y, sdlCanvas* buff)
 {
-    (buff ? buff : sdl_canvas)->copyPixelFast(dest_x, dest_y, src ? src : sdl_canvas, src_x, src_y);
+    sdlCanvas* dest = buff ? buff : sdl_canvas;
+    sdlCanvas* from = src ? src : sdl_canvas;
+    if (!dest->isLocked() || !from->isLocked()) return;
+    dest->copyPixelFast(dest_x, dest_y, from, src_x, src_y);
 }
 
 int bbScanLine()
@@ -1333,11 +1365,11 @@ void bbCopyRect(int sx, int sy, int w, int h, int dx, int dy, sdlCanvas* src, sd
     if (dest) debugCanvas(dest, "CopyRect");
     else dest = sdl_canvas;
 
-    if (dest->getFlags() & sdlCanvas::CANVAS_TEXTURE) {
-        sdl_graphics->copy(dest, dx, dy, w, h, src, sx, sy, w, h);
+    if (dest->isLocked() || src->isLocked() || !(dest->getFlags() & sdlCanvas::CANVAS_TEXTURE)) {
+        dest->blit(dx, dy, src, sx, sy, w, h, true);
     }
     else {
-        dest->blit(dx, dy, src, sx, sy, w, h, true);
+        sdl_graphics->copy(dest, dx, dy, w, h, src, sx, sy, w, h);
     }
 }
 
@@ -1361,9 +1393,15 @@ sdlFont* bbLoadFont(BBStr* name, int height, bool bold, bool italic, bool underl
         delete name;
         return nullptr;
     }
-    sdlFont* font = sdl_graphics->loadFont(*name, height, bold, italic, underlined);
-    delete name;
-    return font;
+    try {
+        sdlFont* font = sdl_graphics->loadFont(*name, height, bold, italic, underlined);
+        delete name;
+        return font;
+    } catch (...) {
+        ErrorLog("LoadFont", MultiLang::font_not_exist);
+        delete name;
+        return nullptr;
+    }
 }
 
 void bbFreeFont(sdlFont* f)
@@ -1578,12 +1616,12 @@ bbImage* bbLoadAnimImage(BBStr* s, int w, int h, int first, int cnt) {
     return image;
 }
 
-Texture* bbLoadAnimTextureGrid(BBStr* file, int flags, int fw, int fh, int first, int cnt) {
-    std::string path = *file;
+Texture* bbLoadAnimTextureGrid(BBStr* file, int flags, int columns, int rows, int first, int cnt) {
+    std::string path = CachedTexture::mutatePath(*file);
     delete file;
 
-    if (fw <= 0 || fh <= 0) {
-        ErrorLog("LoadAnimTextureGrid", "Frame width and height must be positive");
+    if (columns <= 0 || rows <= 0) {
+        ErrorLog("LoadAnimTextureGrid", "Columns and rows must be positive");
         return nullptr;
     }
     if (first < 0 || cnt <= 0) {
@@ -1610,15 +1648,13 @@ Texture* bbLoadAnimTextureGrid(BBStr* file, int flags, int fw, int fh, int first
         picTex->Release();
     }
 
-    int frameW = fw;
-    int frameH = fh;
-    int gridCols = imgW / frameW;
-    int gridRows = imgH / frameH;
-    if (gridCols <= 0 || gridRows <= 0) {
-        ErrorLog("LoadAnimTextureGrid", "Frame size larger than image");
+    int frameW = imgW / columns;
+    int frameH = imgH / rows;
+    if (frameW <= 0 || frameH <= 0) {
+        ErrorLog("LoadAnimTextureGrid", "Invalid grid dimensions");
         return nullptr;
     }
-    if (first + cnt > gridCols * gridRows) {
+    if (first + cnt > columns * rows) {
         ErrorLog("LoadAnimTextureGrid", "Frame range out of bounds");
         return nullptr;
     }
@@ -1881,7 +1917,7 @@ void bbDrawImageRectStretch(bbImage* i, int dx, int dy, int dw, int dh, int sx, 
 {
     debugImage(i, "DrawImageRectStretch", 0);
     sdlCanvas* c = i->getFrames()[0];
-    sdl_canvas->blitstretch(dx, dy, dw, dh, c, sx, sy, sw, sh, true);
+    sdl_canvas->blitstretch(dx, dy, dw, dh, c, sx, sy, sw, sh, !c->hasMask() && !((c->getFlags() & sdlCanvas::CANVAS_TEX_ALPHA) || c->format.hasAlphaMask()));
 }
 
 void bbDrawBlockRect(bbImage* i, int x, int y, int r_x, int r_y, int r_w, int r_h, int frame)
@@ -1918,6 +1954,7 @@ void bbMaskImage(bbImage* i, int r, int g, int b)
 void bbHandleImage(bbImage* i, int x, int y)
 {
     debugImage(i, "HandleImage");
+    materializeTForm(i);
     const std::vector<sdlCanvas*>& f = i->getFrames();
     for (int k = 0; k < f.size(); ++k) f[k]->setHandle(x, y);
 }
@@ -1925,6 +1962,7 @@ void bbHandleImage(bbImage* i, int x, int y)
 void bbMidHandle(bbImage* i)
 {
     debugImage(i, "MidHandle");
+    materializeTForm(i);
     const std::vector<sdlCanvas*>& f = i->getFrames();
     for (int k = 0; k < f.size(); ++k) f[k]->setHandle(f[k]->getWidth() / 2, f[k]->getHeight() / 2);
 }

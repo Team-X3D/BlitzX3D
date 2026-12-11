@@ -6,4 +6,7 @@
 
 extern sdlScene* sdl_scene;
 
+class World;
+World* bbGetWorld();
+
 #endif

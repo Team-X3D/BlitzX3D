@@ -89,6 +89,7 @@ private:
 
     void syncGpuUpload();
 
+
     /***** GX INTERFACE *****/
 public:
     bool lock(bool all);

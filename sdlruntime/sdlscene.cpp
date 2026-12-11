@@ -570,6 +570,7 @@ void sdlScene::setFogColor(const float rgb[3]) {
 }
 
 void sdlScene::setFogRange(float nr, float fr) {
+	nr = std::max(0.0f, nr); fr = std::max(0.0f, fr);
 	if(nr == fogrange_nr && fr == fogrange_fr) return;
 	fogrange_nr = nr; fogrange_fr = fr;
 	setRS(D3DRS_FOGSTART, *(DWORD*)&fogrange_nr);
@@ -644,13 +645,13 @@ void sdlScene::setRenderState(const RenderState& rs) {
 	int fxChanged = rs.fx ^ fx;
 	fx = rs.fx;
 
-	setLights();
-	setAmbient();
-
 	if (lastRenderStateValid && memcmp(&rs, &lastRenderState, sizeof(rs)) == 0) {
 		setFogMode();
 		return;
 	}
+
+	setLights();
+	setAmbient();
 
 	bool setmat = false;
 	if (memcmp(rs.color, &material.Diffuse.r, 12)) {
@@ -952,6 +953,12 @@ void sdlScene::render(sdlMesh* mesh, int first_vert, int vert_cnt, int first_tri
 
 	if (currentEffect && !(graphics && graphics->runtime && graphics->runtime->sdlGpu)) {
 		gpuOnlyFrame = false;
+		bool effectBlend = blend == BLEND_REPLACE;
+		if (effectBlend) {
+			setRS(D3DRS_ALPHABLENDENABLE, true);
+			setRS(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+			setRS(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+		}
 		UINT passes;
 		if (currentEffect->begin(&passes)) {
 			currentEffect->setAutoMatrices(currentWorld, currentView, currentProj);
@@ -962,6 +969,7 @@ void sdlScene::render(sdlMesh* mesh, int first_vert, int vert_cnt, int first_tri
 			}
 			currentEffect->end();
 		}
+		if (effectBlend) setRS(D3DRS_ALPHABLENDENABLE, false);
 		tris_drawn += tri_cnt;
 		return;
 	}
@@ -1195,6 +1203,7 @@ void sdlScene::setSkinShaderConstants() {
 	float flags = 0;
 	if (fx & FX_VERTEXCOLOR) flags += 1.0f;
 	if (shininess > 0) flags += 2.0f;
+	if (fx & FX_VERTEXALPHA) flags += 4.0f;
 	float eye[4] = { eyePos[0], eyePos[1], eyePos[2], flags };
 	dev->SetVertexShaderConstantF(231, eye, 1);
 }
@@ -1336,6 +1345,23 @@ void sdlScene::renderSkinned(sdlMesh* mesh, int first_vert, int vert_cnt, int fi
 	gpuOnlyFrame = false;
 	setSkinShaderConstants();
 	tris_drawn += tri_cnt;
+}
+
+bool sdlScene::renderInstanced(sdlMesh* mesh, int first_vert, int vert_cnt, int first_tri, int tri_cnt, const float* instance_data, int instance_count) {
+	if (currentEffect) return false;
+	if (n_texs > tex_stages) return false;
+
+	for (int i = 0; i < instance_count; ++i) {
+		const float* d = instance_data + i * 12;
+		Matrix m;
+		m.elements[0][0] = d[0]; m.elements[0][1] = d[1]; m.elements[0][2] = d[2];
+		m.elements[1][0] = d[4]; m.elements[1][1] = d[5]; m.elements[1][2] = d[6];
+		m.elements[2][0] = d[8]; m.elements[2][1] = d[9]; m.elements[2][2] = d[10];
+		m.elements[3][0] = d[3]; m.elements[3][1] = d[7]; m.elements[3][2] = d[11];
+		setWorldMatrix(&m);
+		render(mesh, first_vert, vert_cnt, first_tri, tri_cnt);
+	}
+	return true;
 }
 
 void sdlScene::end() {

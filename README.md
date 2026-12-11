@@ -33,19 +33,32 @@ Need help, have a question, or found a problem?
 - Upgraded audio system now powered by BASS for improved compatibility, stability, and sound quality.
 - "Faster than old Blitz3D" 
 
-### Used in
-* [**SCP – Containment Breach Multiplayer v1.3R**](https://store.steampowered.com/app/1782380/SCP_Containment_Breach_Multiplayer/)
-* [**SCP – Containment Breach Ultimate Edition Reborn 1.6**](https://github.com/Jabka666/scpcb-ue-my/tree/1.5.x)
-* [**SCP – Terror Hunt**](https://www.moddb.com/mods/scp-terror-hunt-mod)
-* [**SCP – Janitorial Work**](https://www.moddb.com/mods/scp-janitorial-work)
-* [**SCP – Containment Breach Amended**](https://www.moddb.com/mods/scp-amended1)
-* [**SCP – Treachery**](https://www.moddb.com/mods/treachery)
-* [**SCP – Chaos Containment**](https://www.moddb.com/mods/scp-chaos-containment)
-* [**YOU ARE NOT IMPORTANT**](https://www.moddb.com/mods/you-are-not-important)
+## Used in
 
-### Verified & total support for
-* [**Stranded II**](https://www.unrealsoftware.de/game_stranded2.php)
-* [**Hard Time**](https://www.mdickie.com/prev_hardtime.htm)
+| Project | Link |
+|---|---|
+| **SCP - Terror Hunt** | [ModDB](https://www.moddb.com/mods/scp-terror-hunt-mod) |
+| **SCP - Janitorial Work** | [ModDB](https://www.moddb.com/mods/scp-janitorial-work) |
+| **SCP - Chaos Containment** | [ModDB](https://www.moddb.com/mods/scp-chaos-containment) |
+
+> [!NOTE]
+> The projects below use a separate fork of X3D. Issues you run into with them may not be present in BlitzX3D!
+
+| Project | Link |
+|---|---|
+| **SCP - Containment Breach Ultimate Edition Reborn 1.6** | [GitHub](https://github.com/SnoeGit/scpcb-ue-my) |
+| **SCP - Containment Breach Amended** | [ModDB](https://www.moddb.com/mods/scp-amended1) |
+| **SCP - Containment Breach Inclemency** | [ModDB](https://www.moddb.com/mods/cb-inclemency) |
+| **SCP - Treachery** | [ModDB](https://www.moddb.com/mods/treachery) |
+| **YOU ARE NOT IMPORTANT** | [ModDB](https://www.moddb.com/mods/you-are-not-important) |
+
+## Verified & total support
+
+| Game | Link |
+|---|---|
+| **Stranded II** | [Unreal Software](https://www.unrealsoftware.de/game_stranded2.php) |
+| **Hard Time** | [MDickie](https://www.mdickie.com/prev_hardtime.htm) |
+| **SCP - Containment Breach 1.3.12** <br><sub>Community Preservation Project</sub> | [GitHub](https://github.com/SCP-CB-CPP/scpcb/tree/bx3d) |
 
 ---
 
@@ -70,11 +83,6 @@ the AGPL-3.0 License (see LICENSE).
 
 Contributions are welcome, but please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 AI-generated PRs, issues, and descriptions are not accepted.
-
-> [!NOTE]
-> This repository uses an AI code review bot on some pull requests. Its
-> comments are advisory, and they do not handle the merging.
-> See [CONTRIBUTING.md](CONTRIBUTING.md#the-automated-review).
 
 ---
 

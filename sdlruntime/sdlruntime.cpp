@@ -113,6 +113,12 @@ enum { WM_STOP = WM_APP + 1, WM_RUN, WM_END };
 ////////////////////
 // STATIC STARTUP //
 ////////////////////
+static BOOL CALLBACK firstIconProc(HMODULE module, LPCSTR type, LPSTR name, LONG_PTR param) {
+	(void)type;
+	*reinterpret_cast<HICON*>(param) = LoadIconA(module, name);
+	return FALSE;
+}
+
 sdlRuntime* sdlRuntime::openRuntime(HINSTANCE hinst, const std::string& cmd_line, Debugger* d) {
 	SetAppDPIAware();
 	if(runtime) return 0;
@@ -133,7 +139,15 @@ sdlRuntime* sdlRuntime::openRuntime(HINSTANCE hinst, const std::string& cmd_line
 	busy = suspended = false;
 	run_flag = true;
 
-	HWND hwnd = CreateWindowEx(0, "Blitz Runtime Class", " ", WS_CAPTION, 0, 0, 0, 0, 0, 0, 0, 0);
+	HWND hwnd = CreateWindowEx(0, "Blitz Runtime Class", " ", WS_CAPTION, 0, 0, 0, 0, 0, 0, hinst, 0);
+
+	HICON icon = nullptr;
+	EnumResourceNamesA(hinst, RT_GROUP_ICON, firstIconProc, (LONG_PTR)&icon);
+	if (icon) {
+		SendMessage(hwnd, WM_SETICON, ICON_BIG, (LPARAM)icon);
+		SendMessage(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)icon);
+	}
+
 	UpdateWindow(hwnd);
 
 	runtime = new sdlRuntime(hinst, cmd_line, hwnd);
@@ -518,8 +532,11 @@ void sdlRuntime::flip(bool vwait) {
 	}
 
 	if (graphics) graphics->resolveAntialias();
+	if (vwait) graphics->vwait();
 
-	HRESULT hr = d3dDevice->Present(NULL, NULL, NULL, NULL);
+	DWORD flags = (!vwait && graphics->present_params.SwapEffect == D3DSWAPEFFECT_FLIPEX) ? D3DPRESENT_FORCEIMMEDIATE : 0;
+	HRESULT hr = d3dDevice->PresentEx(NULL, NULL, NULL, NULL, flags);
+	if (FAILED(hr) && flags) hr = d3dDevice->PresentEx(NULL, NULL, NULL, NULL, 0);
 	if (hr == D3DERR_DEVICELOST || hr == D3DERR_DEVICEHUNG || hr == D3DERR_DEVICEREMOVED) {
 		gfx_lost = true;
 		return;
@@ -1195,11 +1212,11 @@ sdlGraphics* sdlRuntime::openExclusiveGraphics(int w, int h, int d, bool d3d) {
 	d3dpp.BackBufferWidth = w;
 	d3dpp.BackBufferHeight = h;
 	d3dpp.BackBufferFormat = format;
-	d3dpp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
-	d3dpp.SwapEffect = D3DSWAPEFFECT_DISCARD;
+	d3dpp.PresentationInterval = D3DPRESENT_INTERVAL_ONE;
+	d3dpp.SwapEffect = D3DSWAPEFFECT_FLIPEX;
 	d3dpp.BackBufferCount = 1;
 	d3dpp.EnableAutoDepthStencil = FALSE;
-	d3dpp.Flags = D3DPRESENTFLAG_LOCKABLE_BACKBUFFER;
+	d3dpp.Flags = 0;
 
 	memset(&d3ddmEx, 0, sizeof(d3ddmEx));
 	d3ddmEx.Size = sizeof(D3DDISPLAYMODEEX);
@@ -1212,7 +1229,13 @@ sdlGraphics* sdlRuntime::openExclusiveGraphics(int w, int h, int d, bool d3d) {
 	applyAntialiasToParams(d3dpp);
 
 	DWORD vp_flag = pickVertexProcessingFlag(this->d3d, curr_driver->adapter);
-	if (FAILED(this->d3d->CreateDeviceEx(curr_driver->adapter, D3DDEVTYPE_HAL, hwnd, vp_flag, &d3dpp, &d3ddmEx, &d3dDevice))) {
+	HRESULT hr = this->d3d->CreateDeviceEx(curr_driver->adapter, D3DDEVTYPE_HAL, hwnd, vp_flag, &d3dpp, &d3ddmEx, &d3dDevice);
+	if (FAILED(hr) && d3dpp.SwapEffect == D3DSWAPEFFECT_FLIPEX) {
+		d3dpp.SwapEffect = D3DSWAPEFFECT_DISCARD;
+		d3dpp.Flags = D3DPRESENTFLAG_LOCKABLE_BACKBUFFER;
+		hr = this->d3d->CreateDeviceEx(curr_driver->adapter, D3DDEVTYPE_HAL, hwnd, vp_flag, &d3dpp, &d3ddmEx, &d3dDevice);
+	}
+	if (FAILED(hr)) {
 		if (d3dpp.MultiSampleType != D3DMULTISAMPLE_NONE) {
 			d3dpp.MultiSampleType = D3DMULTISAMPLE_NONE;
 			d3dpp.MultiSampleQuality = 0;
@@ -1580,8 +1603,40 @@ static std::string toDir(std::string t) {
 	return t;
 }
 
+static std::string queryModuleFileName(HMODULE mod) {
+	std::string buf(MAX_PATH, '\0');
+	for(;;) {
+		DWORD n = GetModuleFileNameA(mod, buf.data(), (DWORD)buf.size());
+		if(!n) return std::string();
+		if(n < buf.size()) {
+			buf.resize(n);
+			return buf;
+		}
+		if(buf.size() >= 32768) {
+			buf.resize(32767);
+			return buf;
+		}
+		buf.resize(buf.size() * 2);
+	}
+}
+
+static std::string queryDirectoryPath(UINT(WINAPI* fn)(LPSTR, UINT)) {
+	std::string buf(32768, '\0');
+	UINT n = fn(buf.data(), (UINT)buf.size());
+	if(!n || n >= buf.size()) return std::string();
+	buf.resize(n);
+	return buf;
+}
+
+static std::string queryTempPath() {
+	std::string buf(32768, '\0');
+	DWORD n = GetTempPathA((DWORD)buf.size(), buf.data());
+	if(!n || n >= buf.size()) return std::string();
+	buf.resize(n);
+	return buf;
+}
+
 std::string sdlRuntime::systemProperty(const std::string& p) {
-	char buff[MAX_PATH + 1];
 	std::string t = tolower(p);
 	if(t == "os") {
 		switch(osinfo.dwMajorVersion) {
@@ -1658,15 +1713,15 @@ std::string sdlRuntime::systemProperty(const std::string& p) {
 		return itoa((int)osinfo.dwBuildNumber);
 	}
 	else if(t == "appdir") {
-		if(GetModuleFileName(0, buff, MAX_PATH)) {
-			std::string t = buff;
-			int n = t.find_last_of('\\');
-			if(n != std::string::npos) t = t.substr(0, n);
-			return toDir(t);
+		std::string file = queryModuleFileName(0);
+		if(!file.empty()) {
+			size_t n = file.find_last_of("\\/");
+			if(n != std::string::npos) file.resize(n);
+			return toDir(file);
 		}
 	}
 	else if(t == "appfile") {
-		if(GetModuleFileName(0, buff, MAX_PATH)) return buff;
+		return queryModuleFileName(0);
 	}
 	else if(t == "apphwnd") {
 		return itoa((int)hwnd);
@@ -1675,13 +1730,16 @@ std::string sdlRuntime::systemProperty(const std::string& p) {
 		return itoa((int)hinst);
 	}
 	else if(t == "windowsdir") {
-		if(GetWindowsDirectory(buff, MAX_PATH)) return toDir(buff);
+		std::string dir = queryDirectoryPath(GetWindowsDirectoryA);
+		if(!dir.empty()) return toDir(dir);
 	}
 	else if(t == "systemdir") {
-		if(GetSystemDirectory(buff, MAX_PATH)) return toDir(buff);
+		std::string dir = queryDirectoryPath(GetSystemDirectoryA);
+		if(!dir.empty()) return toDir(dir);
 	}
 	else if(t == "tempdir") {
-		if(GetTempPath(MAX_PATH, buff)) return toDir(buff);
+		std::string dir = queryTempPath();
+		if(!dir.empty()) return toDir(dir);
 	}
 	else if(t == "direct3d7" || t == "direct3d8" || t == "direct3d9" || t == "direct3d") {
 		if(graphics) return itoa((int)graphics->dir3d);

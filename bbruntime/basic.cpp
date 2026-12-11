@@ -90,21 +90,19 @@ int _bbStrCompare(BBStr* lhs, BBStr* rhs) {
 }
 
 int _bbStrToInt(BBStr* s) {
-	int n = 0;
-	auto [ptr, ec] = std::from_chars(s->data(), s->data() + s->size(), n);
-	if (ec != std::errc()) n = 0;
+	int n = std::atoi(s->data());
 	delete s;
 	return n;
 }
 
 BBStr* _bbStrFromInt(int n) {
-	return new BBStr(std::to_string(n));
+	char buf[16];
+	auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), n);
+	return new BBStr(buf, ptr - buf);
 }
 
 float _bbStrToFloat(BBStr* s) {
-	float n = 0.f;
-	auto [ptr, ec] = std::from_chars(s->data(), s->data() + s->size(), n);
-	if (ec != std::errc()) n = 0.f;
+	float n = std::atof(s->data());
 	delete s;
 	return n;
 }
@@ -119,8 +117,8 @@ BBStr* _bbStrFromFloat(float n) {
 	return new BBStr(buf, ptr - buf);
 }
 
-BBStr* _bbStrConst(const char* s) {
-	return new BBStr(s);
+BBStr* _bbStrConst(const char* s, int len) {
+	return new BBStr(s, len);
 }
 
 void* _bbVecAlloc(BBVecType* type) {
@@ -144,8 +142,25 @@ void _bbVecFree(void* vec, BBVecType* type) {
 	bbFree(vec);
 }
 
+static void boundsError(const char* msg, const wchar_t* wmsg) {
+	if (debug) RTEX(msg);
+	bbruntime_panic(wmsg);
+	ExitProcess(-1);
+}
+
 void _bbVecBoundsEx(const char* function) {
-	ErrorLog(function, MultiLang::array_bounds_ex);
+	(void)function;
+	boundsError(MultiLang::array_bounds_ex, MultiLang::array_bounds_ex_w);
+}
+
+void _bbNullFuncEx(const char* function) {
+	(void)function;
+	boundsError("Function pointer is null", L"Function pointer is null");
+}
+
+void _bbNullFieldEx(const char* function) {
+	(void)function;
+	boundsError("Field access on Null object", L"Field access on Null object");
 }
 
 void _bbUndimArray(BBArray* array) {
@@ -180,7 +195,8 @@ void _bbDimArray(BBArray* array) {
 }
 
 void _bbArrayBoundsEx(const char* function) {
-	ErrorLog(function, MultiLang::array_index_out_of_bounds);
+	(void)function;
+	boundsError(MultiLang::array_index_out_of_bounds, MultiLang::array_index_out_of_bounds_w);
 }
 
 static void unlinkObj(BBObj* obj) {
@@ -290,14 +306,8 @@ BBObj* _bbObjLoad(void* var) {
 }
 
 void* _bbFieldPtrAdd(void* var, int shft) {
-	//WHAT IS THIS POINTER ARITHMETIC
-	if ((BBObj*)var) {
-		char* retVal = (char*)(var);
-		for (int i = 0; i < shft; i++) {
-			retVal++;
-		}
-		return retVal;
-	}
+	// I LOVE THIS POINTER ARITHMETIC
+	if (var) return (char*)var + shft;
 	ErrorLog("Field reference", MultiLang::null_obj_ex);
 	dummyPtr = 0;
 	return &dummyPtr;
@@ -582,6 +592,8 @@ void basic_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("_bbObjToHandle", _bbObjToHandle);
 	rtSym("_bbObjFromHandle", _bbObjFromHandle);
 	rtSym("_bbNullObjEx", _bbNullObjEx);
+	rtSym("_bbNullFuncEx", _bbNullFuncEx);
+	rtSym("_bbNullFieldEx", _bbNullFieldEx);
 	rtSym("_bbRestore", _bbRestore);
 	rtSym("_bbReadInt", _bbReadInt);
 	rtSym("_bbReadFloat", _bbReadFloat);

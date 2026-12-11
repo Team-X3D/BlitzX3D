@@ -3,6 +3,14 @@
 #include <wininet.h>
 #include <WinDNS.h>
 #include <initializer_list>
+#include <atomic>
+#include <climits>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <unordered_map>
 #include "../MultiLang/MultiLang.h"
 #include "../sdlruntime/sdlutf8.h"
 
@@ -14,6 +22,14 @@ static WSADATA wsadata;
 static int recv_timeout;
 static int read_timeout;
 static int accept_timeout;
+
+static bool socketUnusable(int error) {
+	return error == WSAENOTSOCK || error == WSAESHUTDOWN;
+}
+
+static bool tcpErrorFatal(int error) {
+	return error != WSAEWOULDBLOCK && error != WSAEINTR && error != WSAENOBUFS && error != WSAEINPROGRESS;
+}
 
 static void close(SOCKET sock, int e) {
 	if (e < 0) {
@@ -47,26 +63,26 @@ public:
 	int getPort();
 	int getMsgIP();
 	int getMsgPort();
+	int getError();
 
 private:
 	SOCKET sock;
 	std::vector<char> in_buf, out_buf;
 	sockaddr_in addr, in_addr, out_addr;
-	int in_get, e;
+	int in_get, e, last_error;
 };
 
-UDPStream::UDPStream(SOCKET s) :sock(s), in_get(0), e(0) {
+UDPStream::UDPStream(SOCKET s) :sock(s), in_get(0), e(0), last_error(0) {
 	int len = sizeof(addr);
 	getsockname(s, (sockaddr*)&addr, &len);
 	in_addr = out_addr = addr;
 }
 
 UDPStream::~UDPStream() {
-	close(sock, e);
+	::closesocket(sock);
 }
 
 int UDPStream::read(char* buff, int size) {
-	if (e) return 0;
 	int n = (int)in_buf.size() - in_get;
 	if (n <= 0 || size <= 0) return 0;
 	if (size > n) size = n;
@@ -82,51 +98,66 @@ int UDPStream::write(const char* buff, int size) {
 }
 
 int UDPStream::avail() {
-	if (e) return 0;
 	return in_buf.size() - in_get;
 }
 
 int UDPStream::eof() {
-	return e ? e : in_get == in_buf.size();
+	return in_get < in_buf.size() ? 0 : e ? e : 1;
 }
 
 //fill buffer, return sender
 int UDPStream::recv() {
 	if (e) return 0;
-	int tout;
-	if (recv_timeout) tout = sdl_runtime->getMilliSecs() + recv_timeout;
-	for (;;) {
-		int dt = 0;
-		if (recv_timeout) {
-			dt = tout - sdl_runtime->getMilliSecs();
-			if (dt < 0) dt = 0;
-		}
-		fd_set fd = { 1,sock };
-		timeval tv = { dt / 1000,(dt % 1000) * 1000 };
-		int n = ::select(0, &fd, 0, 0, &tv);
-		if (!n) return 0;
-		if (n != 1) { e = -1; return 0; }
-		unsigned long sz = 0;
-		if (ioctlsocket(sock, FIONREAD, &sz)) { e = -1; return 0; }
-		if (sz > 65535) sz = 65535;
-		in_buf.resize(sz); in_get = 0;
-		int len = sizeof(in_addr);
-		n = ::recvfrom(sock, (char*)in_buf.data(), sz, 0, (sockaddr*)&in_addr, &len);
-		if (n == SOCKET_ERROR) continue;	//{ e=-1;return 0; }
-		in_buf.resize(n);
-		return getMsgIP();
+	last_error = 0;
+	int dt = recv_timeout > 0 ? recv_timeout : 0;
+	fd_set fd = { 1,sock };
+	timeval tv = { dt / 1000,(dt % 1000) * 1000 };
+	int n = ::select(0, &fd, 0, 0, &tv);
+	if (!n) return 0;
+	if (n == SOCKET_ERROR) {
+		last_error = WSAGetLastError();
+		if (socketUnusable(last_error)) e = -1;
+		return 0;
 	}
-	return 0;
+	unsigned long sz = 0;
+	if (ioctlsocket(sock, FIONREAD, &sz) == SOCKET_ERROR) {
+		last_error = WSAGetLastError();
+		if (socketUnusable(last_error)) e = -1;
+		return 0;
+	}
+	if (sz > 65535) sz = 65535;
+	std::vector<char> message(sz ? sz : 1);
+	sockaddr_in sender = {};
+	int len = sizeof(sender);
+	n = ::recvfrom(sock, message.data(), (int)message.size(), 0, (sockaddr*)&sender, &len);
+	if (n == SOCKET_ERROR) {
+		last_error = WSAGetLastError();
+		if (socketUnusable(last_error)) e = -1;
+		return 0;
+	}
+	message.resize(n);
+	in_buf.swap(message);
+	in_get = 0;
+	in_addr = sender;
+	return getMsgIP();
 }
 
 //send, empty buffer
 int UDPStream::send(int ip, int port) {
 	if (e) return 0;
+	last_error = 0;
 	int sz = out_buf.size();
 	out_addr.sin_addr.S_un.S_addr = htonl(ip);
-	out_addr.sin_port = htons(port ? port : addr.sin_port);
+	out_addr.sin_port = port ? htons(port) : addr.sin_port;
 	int n = ::sendto(sock, (char*)out_buf.data(), sz, 0, (sockaddr*)&out_addr, sizeof(out_addr));
-	if (n != sz) return e = -1;
+	if (n != sz) {
+		if (n == SOCKET_ERROR) {
+			last_error = WSAGetLastError();
+			if (socketUnusable(last_error)) e = -1;
+		}
+		out_buf.clear();
+		return -1;
+	}
 	out_buf.clear();
 	return sz;
 }
@@ -147,6 +178,10 @@ int UDPStream::getMsgPort() {
 	return ntohs(in_addr.sin_port);
 }
 
+int UDPStream::getError() {
+	return last_error;
+}
+
 class TCPStream : public bbStream {
 public:
 	TCPStream(SOCKET s, TCPServer* t);
@@ -159,11 +194,12 @@ public:
 
 	int getIP();
 	int getPort();
+	int getError();
 
 private:
 	SOCKET sock;
 	TCPServer* server;
-	int e, ip, port;
+	int e, ip, port, last_error;
 };
 
 class TCPServer {
@@ -172,16 +208,17 @@ public:
 	~TCPServer();
 
 	TCPStream* accept();
+	int getError();
 
 	void remove(TCPStream* s);
 
 private:
-	int e;
+	int e, last_error;
 	SOCKET sock;
 	std::set<TCPStream*> accepted_set;
 };
 
-TCPStream::TCPStream(SOCKET s, TCPServer* t) :sock(s), server(t), e(0) {
+TCPStream::TCPStream(SOCKET s, TCPServer* t) :sock(s), server(t), e(0), last_error(0) {
 	sockaddr_in addr;
 	int len = sizeof(addr);
 	if (getpeername(s, (sockaddr*)&addr, &len)) {
@@ -199,6 +236,7 @@ TCPStream::~TCPStream() {
 
 int TCPStream::read(char* buff, int size) {
 	if (e) return 0;
+	last_error = 0;
 	char* b = buff, * l = buff + size;
 	int tout;
 	if (read_timeout) tout = sdl_runtime->getMilliSecs() + read_timeout;
@@ -211,10 +249,19 @@ int TCPStream::read(char* buff, int size) {
 		fd_set fd = { 1,sock };
 		timeval tv = { dt / 1000,(dt % 1000) * 1000 };
 		int n = ::select(0, &fd, 0, 0, &tv);
-		if (n != 1) { e = -1; break; }
+		if (n == 0) { if (read_timeout > 0) last_error = WSAETIMEDOUT; break; }
+		if (n == SOCKET_ERROR) {
+			last_error = WSAGetLastError();
+			if (tcpErrorFatal(last_error)) e = -1;
+			break;
+		}
 		n = ::recv(sock, b, l - b, 0);
 		if (n == 0) { e = 1; break; }
-		if (n == SOCKET_ERROR) { e = -1; break; }
+		if (n == SOCKET_ERROR) {
+			last_error = WSAGetLastError();
+			if (tcpErrorFatal(last_error)) e = -1;
+			break;
+		}
 		b += n;
 	}
 	return b - buff;
@@ -222,26 +269,46 @@ int TCPStream::read(char* buff, int size) {
 
 int TCPStream::write(const char* buff, int size) {
 	if (e) return 0;
+	last_error = 0;
 	int n = ::send(sock, buff, size, 0);
-	if (n == SOCKET_ERROR) { e = -1; return 0; }
+	if (n == SOCKET_ERROR) {
+		last_error = WSAGetLastError();
+		if (tcpErrorFatal(last_error)) e = -1;
+		return 0;
+	}
 	return n;
 }
 
 int TCPStream::avail() {
+	if (e) return 0;
+	last_error = 0;
 	unsigned long t = 0;
 	int n = ::ioctlsocket(sock, FIONREAD, &t);
-	if (n == SOCKET_ERROR) { e = -1; return 0; }
+	if (n == SOCKET_ERROR) {
+		last_error = WSAGetLastError();
+		if (tcpErrorFatal(last_error)) e = -1;
+		return 0;
+	}
 	return (int)t;
 }
 
 int TCPStream::eof() {
 	if (e) return e;
+	last_error = 0;
 	fd_set fd = { 1,sock };
 	timeval tv = { 0,0 };
-	switch (::select(0, &fd, 0, 0, &tv)) {
-	case 0:break;
-	case 1:if (!avail()) e = 1; break;
-	default:e = -1;
+	int n = ::select(0, &fd, 0, 0, &tv);
+	if (n == SOCKET_ERROR) {
+		last_error = WSAGetLastError();
+		if (tcpErrorFatal(last_error)) e = -1;
+	} else if (n == 1) {
+		char byte;
+		n = ::recv(sock, &byte, 1, MSG_PEEK);
+		if (n == 0) e = 1;
+		else if (n == SOCKET_ERROR) {
+			last_error = WSAGetLastError();
+			if (tcpErrorFatal(last_error)) e = -1;
+		}
 	}
 	return e;
 }
@@ -254,7 +321,11 @@ int TCPStream::getPort() {
 	return port;
 }
 
-TCPServer::TCPServer(SOCKET s) :sock(s), e(0) {
+int TCPStream::getError() {
+	return last_error;
+}
+
+TCPServer::TCPServer(SOCKET s) :sock(s), e(0), last_error(0) {
 }
 
 TCPServer::~TCPServer() {
@@ -264,13 +335,22 @@ TCPServer::~TCPServer() {
 
 TCPStream* TCPServer::accept() {
 	if (e) return 0;
+	last_error = 0;
 	fd_set fd = { 1,sock };
 	timeval tv = { accept_timeout / 1000,(accept_timeout % 1000) * 1000 };
 	int n = ::select(0, &fd, 0, 0, &tv);
-	if (n == 0) return 0;
-	if (n != 1) { e = -1; return 0; }
+	if (n == 0) { if (accept_timeout > 0) last_error = WSAETIMEDOUT; return 0; }
+	if (n == SOCKET_ERROR) {
+		last_error = WSAGetLastError();
+		if (tcpErrorFatal(last_error)) e = -1;
+		return 0;
+	}
 	SOCKET t = ::accept(sock, 0, 0);
-	if (t == INVALID_SOCKET) { e = -1; return 0; }
+	if (t == INVALID_SOCKET) {
+		last_error = WSAGetLastError();
+		if (tcpErrorFatal(last_error) && last_error != WSAECONNRESET) e = -1;
+		return 0;
+	}
 	TCPStream* s = new TCPStream(t, this);
 	accepted_set.insert(s);
 	return s;
@@ -278,6 +358,10 @@ TCPStream* TCPServer::accept() {
 
 void TCPServer::remove(TCPStream* s) {
 	accepted_set.erase(s);
+}
+
+int TCPServer::getError() {
+	return last_error;
 }
 
 static inline void debugUDPStream(UDPStream* p, const char* function) {
@@ -369,6 +453,11 @@ int bbUDPMsgPort(UDPStream* p) {
 	return p->getMsgPort();
 }
 
+int bbUDPStreamError(UDPStream* p) {
+	debugUDPStream(p, "UDPStreamError");
+	return p->getError();
+}
+
 void bbUDPTimeouts(int rt) {
 	recv_timeout = rt;
 }
@@ -458,6 +547,11 @@ TCPStream* bbAcceptTCPStream(TCPServer* server) {
 	return 0;
 }
 
+int bbTCPServerError(TCPServer* server) {
+	debugTCPServer(server, "TCPServerError");
+	return server->getError();
+}
+
 int bbTCPStreamIP(TCPStream* p) {
 	debugTCPStream(p, "TCPStreamIP");
 	return p->getIP();
@@ -466,6 +560,11 @@ int bbTCPStreamIP(TCPStream* p) {
 int bbTCPStreamPort(TCPStream* p) {
 	debugTCPStream(p, "TCPStreamPort");
 	return p->getPort();
+}
+
+int bbTCPStreamError(TCPStream* p) {
+	debugTCPStream(p, "TCPStreamError");
+	return p->getError();
 }
 
 void bbTCPTimeouts(int rt, int at) {
@@ -507,7 +606,10 @@ bool sockets_create() {
 	return true;
 }
 
+static void downloads_shutdown();
+
 bool sockets_destroy() {
+	downloads_shutdown();
 	while (udp_set.size()) bbCloseUDPStream(*udp_set.begin());
 	while (tcp_set.size()) bbCloseTCPStream(*tcp_set.begin());
 	while (server_set.size()) bbCloseTCPServer(*server_set.begin());
@@ -540,8 +642,8 @@ static std::shared_ptr<Download> GetDownload(int handle) {
 static void DownloadWorker(std::shared_ptr<Download> d, std::string url, std::string file) {
 	HINTERNET session = nullptr, request = nullptr;
 	FILE* stream = nullptr;
-	DWORD error;
-	bool success;
+	DWORD error = 0;
+	bool success = false;
 	std::string temp = file + ".part." + std::to_string((uint32_t)(d.get()));
 
 	do {
@@ -552,16 +654,17 @@ static void DownloadWorker(std::shared_ptr<Download> d, std::string url, std::st
 
 		DWORD timeout = 10000;
 		for (DWORD option : { DWORD(INTERNET_OPTION_CONNECT_TIMEOUT), DWORD(INTERNET_OPTION_RECEIVE_TIMEOUT), DWORD(INTERNET_OPTION_SEND_TIMEOUT) }) {
-			if (!InternetSetOptionA(session, option, &timeout, sizeof(timeout))) { error = GetLastError(); break; }
+			InternetSetOptionA(session, option, &timeout, sizeof(timeout));
 		}
-		if (error || d->cancel) break;
+		if (d->cancel) break;
 
-		request = InternetOpenUrlA(session, url.c_str(), nullptr, 0, INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE, 0);
+		request = InternetOpenUrlA(session, url.c_str(), nullptr, 0, INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_NO_UI, 0);
 		if (!request) { error = GetLastError(); break; }
 
 		DWORD code = 0, size = sizeof(code);
-		if (!HttpQueryInfoA(request, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &code, &size, nullptr)) { error = GetLastError(); break; }
-		if (code != 200) { error = 100000 + code; break; }
+		if (HttpQueryInfoA(request, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &code, &size, nullptr)) {
+			if (code < 200 || code >= 300) { error = 100000 + code; break; }
+		}
 
 		char length[64] = {};
 		size = sizeof(length) - 1;
@@ -612,7 +715,7 @@ static void DownloadWorker(std::shared_ptr<Download> d, std::string url, std::st
 	d->status = success ? 2 : (d->cancel.load() ? -2 : -1);
 }
 
-int bbDownloadFile(BBStr* url, BBStr* file) {
+int bbDownloadFileAsync(BBStr* url, BBStr* file) {
 	if (!url || !file) { delete url; delete file; return 0; }
 	if (url->rfind("http://", 0) != 0 && url->rfind("https://", 0) != 0) { delete url; delete file; return 0; }
 
@@ -649,6 +752,28 @@ int bbDownloadFile(BBStr* url, BBStr* file) {
 		
 		return 0;
 	}
+}
+
+static void downloads_shutdown() {
+	std::unordered_map<uint32_t, std::shared_ptr<Download>> local;
+	{
+		std::lock_guard<std::mutex> lock(downloadMutex);
+		local.swap(downloads);
+	}
+	for (auto& kv : local) kv.second->cancel = true;
+	for (auto& kv : local) if (kv.second->worker.joinable()) kv.second->worker.join();
+}
+
+int bbDownloadFile(BBStr* url, BBStr* file) {
+	if (!url || !file) { delete url; delete file; return 0; }
+	std::string u = *url, f = *file;
+	delete url; delete file;
+
+	if (u.rfind("http://", 0) != 0 && u.rfind("https://", 0) != 0) return 0;
+	if (f.empty()) return 0;
+
+	DeleteUrlCacheEntryA(u.c_str());
+	return URLDownloadToFileA(NULL, u.c_str(), f.c_str(), 0, NULL) == S_OK ? 1 : 0;
 }
 
 int bbDownloadStatus(int handle) {
@@ -729,6 +854,7 @@ void sockets_link(void(*rtSym)(const char*, void*)) {
 	rtSym("%UDPStreamPort%udp_stream", bbUDPStreamPort);
 	rtSym("%UDPMsgIP%udp_stream", bbUDPMsgIP);
 	rtSym("%UDPMsgPort%udp_stream", bbUDPMsgPort);
+	rtSym("%UDPStreamError%udp_stream", bbUDPStreamError);
 	rtSym("UDPTimeouts%recv_timeout", bbUDPTimeouts);
 
 	rtSym("%OpenTCPStream$server%server_port%local_port=0", bbOpenTCPStream);
@@ -736,14 +862,17 @@ void sockets_link(void(*rtSym)(const char*, void*)) {
 	rtSym("%CreateTCPServer%port", bbCreateTCPServer);
 	rtSym("CloseTCPServer%tcp_server", bbCloseTCPServer);
 	rtSym("%AcceptTCPStream%tcp_server", bbAcceptTCPStream);
+	rtSym("%TCPServerError%tcp_server", bbTCPServerError);
 	rtSym("%TCPStreamIP%tcp_stream", bbTCPStreamIP);
 	rtSym("%TCPStreamPort%tcp_stream", bbTCPStreamPort);
+	rtSym("%TCPStreamError%tcp_stream", bbTCPStreamError);
 	rtSym("TCPTimeouts%read_millis%accept_millis", bbTCPTimeouts);
 
 	rtSym("$GetDomainTXT$domain", bbGetDomainTXT);
 	rtSym("$ParseDomainTXT$txt$name", bbParseDomainTXT);
 
 	rtSym("%DownloadFile$url$file", bbDownloadFile);
+	rtSym("%DownloadFileAsync$url$file", bbDownloadFileAsync);
 	rtSym("%DownloadStatus%download", bbDownloadStatus);
 	rtSym("%DownloadTotal%download", bbDownloadTotal);
 	rtSym("%DownloadCancel%download", bbDownloadCancel);

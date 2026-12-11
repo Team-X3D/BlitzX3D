@@ -6,6 +6,7 @@
 #include "../MultiLang/MultiLang.h"
 #include "../debugger/debugger.h"
 #include <codecvt>
+#include <cstdlib>
 
 std::string* ErrorMessagePool::memoryAccessViolation = 0;
 int ErrorMessagePool::size = 0;
@@ -139,15 +140,23 @@ BBStr* bbSystemProperty(BBStr* p) {
 }
 
 BBStr* bbGetEnv(BBStr* env_var) {
-    char* p = getenv(env_var->c_str());
-    BBStr* val = new BBStr(p ? p : "");
+    std::wstring name = UTF8::convertToUtf16(*env_var);
     delete env_var;
-    return val;
+
+    size_t len = 0;
+    _wgetenv_s(&len, nullptr, 0, name.c_str());
+    if (!len) return new BBStr("");
+
+    std::wstring value(len, L'\0');
+    _wgetenv_s(&len, value.data(), len, name.c_str());
+    if (len) value.resize(len - 1);
+    return new BBStr(UTF8::convertToAnsi(value));
 }
 
 void bbSetEnv(BBStr* env_var, BBStr* val) {
-    std::string t = *env_var + "=" + *val;
-    putenv(t.c_str());
+    std::wstring name = UTF8::convertToUtf16(*env_var);
+    std::wstring value = UTF8::convertToUtf16(*val);
+    _wputenv_s(name.c_str(), value.c_str());
     delete env_var;
     delete val;
 }
@@ -276,6 +285,9 @@ void sockets_link(void (*rtSym)(const char* sym, void* pc));
 bool net_create();
 bool net_destroy();
 void net_link(void (*rtSym)(const char* sym, void* pc));
+bool nav_create();
+bool nav_destroy();
+void nav_link(void (*rtSym)(const char* sym, void* pc));
 bool filesystem_create();
 bool filesystem_destroy();
 void filesystem_link(void (*rtSym)(const char* sym, void* pc));
@@ -350,6 +362,7 @@ void bbruntime_link(void (*rtSym)(const char* sym, void* pc)) {
     stream_link(rtSym);
     sockets_link(rtSym);
     net_link(rtSym);
+    nav_link(rtSym);
     filesystem_link(rtSym);
     bank_link(rtSym);
     graphics_link(rtSym);
@@ -373,6 +386,7 @@ bool bbruntime_create() {
     INIT(stream);
     INIT(sockets);
     INIT(net);
+    INIT(nav);
     INIT(filesystem);
     INIT(bank);
     INIT(graphics);
@@ -393,6 +407,7 @@ bool bbruntime_destroy() {
     bank_destroy();
     filesystem_destroy();
     net_destroy();
+    nav_destroy();
     sockets_destroy();
     stream_destroy();
     string_destroy();

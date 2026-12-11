@@ -8,6 +8,7 @@
 #include "../sdlgpu/sdl_gpu_text.h"
 #include <SDL3/SDL_log.h>
 #include <emmintrin.h>
+#include <cmath>
 
 extern sdlRuntime* sdl_runtime;
 
@@ -370,7 +371,10 @@ void sdlCanvas::updateBitMask(const RECT& r) const {
     int w = r.right - r.left; if (w <= 0) return;
     int h = r.bottom - r.top; if (h <= 0) return;
 
-    lock();
+    if (!lock()) {
+        memset(cm_mask, 0, sizeof(unsigned) * cm_pitch * clip_rect.bottom);
+        return;
+    }
     RECT t = r;
     t.left &= ~31;
     t.right = (t.right + 31) & ~31;
@@ -527,6 +531,7 @@ static bool queueAbsRun(const GpuBack& b, int x0, int y0, int x1, int y1, unsign
 
 static bool tryGpuRect(sdlCanvas* self, int x, int y, int w, int h, unsigned argb, bool solid) {
     if (!self || w <= 0 || h <= 0) return true;
+    if (self->isLocked()) return false;
     GpuBack b;
     if (!gpuDrawTarget(self, b)) return false;
     int ox = 0, oy = 0;
@@ -562,6 +567,7 @@ void sdlCanvas::cls() {
 
 void sdlCanvas::plot(int x, int y) {
     unsigned argb = format.toARGB(color_surf);
+    if ((argb >> 24) != 255) { rectBlend(x, y, 1, 1, argb); return; }
     if (tryGpuRect(this, x, y, 1, 1, argb, true)) return;
     x += origin_x; if (x < viewport.left || x >= viewport.right)  return;
     y += origin_y; if (y < viewport.top || y >= viewport.bottom) return;
@@ -579,25 +585,38 @@ void sdlCanvas::line(int x0, int y0, int x1, int y1) {
     int cx0 = viewport.left, cx1 = viewport.right - 1;
     int cy0 = viewport.top, cy1 = viewport.bottom - 1;
 
-    while (true) {
-        int clip0 = 0, clip1 = 0;
-        if (y0 > cy1) clip0 |= 1; else if (y0 < cy0) clip0 |= 2;
-        if (x0 > cx1) clip0 |= 4; else if (x0 < cx0) clip0 |= 8;
-        if (y1 > cy1) clip1 |= 1; else if (y1 < cy0) clip1 |= 2;
-        if (x1 > cx1) clip1 |= 4; else if (x1 < cx0) clip1 |= 8;
-        if ((clip0 | clip1) == 0) break;
-        if ((clip0 & clip1) != 0) return;
-        if ((clip0 & 1) == 1) { x0 = x0 + ((x1 - x0) * (cy1 - y0)) / (y1 - y0); y0 = cy1; continue; }
-        if ((clip0 & 2) == 2) { x0 = x0 + ((x1 - x0) * (cy0 - y0)) / (y1 - y0); y0 = cy0; continue; }
-        if ((clip0 & 4) == 4) { y0 = y0 + ((y1 - y0) * (cx1 - x0)) / (x1 - x0); x0 = cx1; continue; }
-        if ((clip0 & 8) == 8) { y0 = y0 + ((y1 - y0) * (cx0 - x0)) / (x1 - x0); x0 = cx0; continue; }
-        if ((clip1 & 1) == 1) { x1 = x0 + ((x1 - x0) * (cy1 - y0)) / (y1 - y0); y1 = cy1; continue; }
-        if ((clip1 & 2) == 2) { x1 = x0 + ((x1 - x0) * (cy0 - y0)) / (y1 - y0); y1 = cy0; continue; }
-        if ((clip1 & 4) == 4) { y1 = y0 + ((y1 - y0) * (cx1 - x0)) / (x1 - x0); x1 = cx1; continue; }
-        if ((clip1 & 8) == 8) { y1 = y0 + ((y1 - y0) * (cx0 - x0)) / (x1 - x0); x1 = cx0; continue; }
-    }
+    if (cx1 < cx0 || cy1 < cy0) return;
+
+    double t0 = 0.0, t1 = 1.0;
+    const double fdx = (double)x1 - (double)x0;
+    const double fdy = (double)y1 - (double)y0;
+    auto clipEdge = [&](double p, double q) -> bool {
+        if (p == 0.0) return q >= 0.0;
+        double r = q / p;
+        if (p < 0.0) {
+            if (r > t1) return false;
+            if (r > t0) t0 = r;
+        }
+        else {
+            if (r < t0) return false;
+            if (r < t1) t1 = r;
+        }
+        return true;
+    };
+    if (!clipEdge(-fdx, (double)x0 - (double)cx0)) return;
+    if (!clipEdge(fdx, (double)cx1 - (double)x0)) return;
+    if (!clipEdge(-fdy, (double)y0 - (double)cy0)) return;
+    if (!clipEdge(fdy, (double)cy1 - (double)y0)) return;
+    if (t0 > t1) return;
+
+    const int bx0 = x0, by0 = y0;
+    x0 = (int)std::lround((double)bx0 + t0 * fdx);
+    y0 = (int)std::lround((double)by0 + t0 * fdy);
+    x1 = (int)std::lround((double)bx0 + t1 * fdx);
+    y1 = (int)std::lround((double)by0 + t1 * fdy);
     dx = x1 - x0; dy = y1 - y0;
     if ((dx | dy) == 0) { plot(x0 - origin_x, y0 - origin_y); return; }
+    if ((color_argb >> 24) == 0) return;
     if (dx == 0 || dy == 0) {
         GpuBack b;
         if (gpuBackbuffer(this, b)) {
@@ -613,14 +632,22 @@ void sdlCanvas::line(int x0, int y0, int x1, int y1) {
     if (dy >= 0) { sy = 1; ay = dy; }
     else { sy = -1; ay = -dy; }
     int px0 = x0, py0 = y0, px1 = x1, py1 = y1;
-    lock();
+    if (!lock()) return;
     if (ax > ay) {
         ddf = -ax; sadj = ax + ax; padj = ay + ay;
-        while (ax-- >= 0) { setPixelFast(x0, y0, color_argb); x0 += sx; ddf += padj; if (ddf >= 0) { y0 += sy; ddf -= sadj; } }
+        while (ax-- >= 0) {
+            if ((color_argb >> 24) != 255) rectBlend(x0 - origin_x, y0 - origin_y, 1, 1, color_argb);
+            else setPixelFast(x0, y0, color_argb);
+            x0 += sx; ddf += padj; if (ddf >= 0) { y0 += sy; ddf -= sadj; }
+        }
     }
     else {
         ddf = -ay; sadj = ay + ay; padj = ax + ax;
-        while (ay-- >= 0) { setPixelFast(x0, y0, color_argb); y0 += sy; ddf += padj; if (ddf >= 0) { x0 += sx; ddf -= sadj; } }
+        while (ay-- >= 0) {
+            if ((color_argb >> 24) != 255) rectBlend(x0 - origin_x, y0 - origin_y, 1, 1, color_argb);
+            else setPixelFast(x0, y0, color_argb);
+            y0 += sy; ddf += padj; if (ddf >= 0) { x0 += sx; ddf -= sadj; }
+        }
     }
     unlock();
     Rect dmg(px0 < px1 ? px0 : px1, py0 < py1 ? py0 : py1,
@@ -631,6 +658,7 @@ void sdlCanvas::line(int x0, int y0, int x1, int y1) {
 
 static bool tryGpuSprite(sdlCanvas* self, const RECT& dest_r, sdlCanvas* src, const RECT& src_r, unsigned tint, bool smooth, unsigned maskRGB = ~0u) {
     if (!self || !src || src == self) return false;
+    if (self->isLocked() || src->isLocked()) return false;
     if (dest_r.right <= dest_r.left || dest_r.bottom <= dest_r.top) return true;
     if (src_r.right <= src_r.left || src_r.bottom <= src_r.top) return true;
     sdlGraphics* gfx = self->graphics;
@@ -663,6 +691,22 @@ static bool tryGpuSprite(sdlCanvas* self, const RECT& dest_r, sdlCanvas* src, co
 
 void sdlCanvas::rect(int x, int y, int w, int h, bool solid) {
     unsigned argb = format.toARGB(color_surf);
+    unsigned alpha = argb >> 24;
+    if (alpha == 0) return;
+    if (alpha != 255) {
+        if (solid) {
+            rectBlend(x, y, w, h, argb);
+        }
+        else {
+            rectBlend(x, y, w, 1, argb);
+            if (h > 1) rectBlend(x, y + h - 1, w, 1, argb);
+            if (h > 2) {
+                rectBlend(x, y + 1, 1, h - 2, argb);
+                if (w > 1) rectBlend(x + w - 1, y + 1, 1, h - 2, argb);
+            }
+        }
+        return;
+    }
     if (tryGpuRect(this, x, y, w, h, argb, solid)) return;
     x += origin_x; y += origin_y;
     Rect dest(x, y, w, h);
@@ -708,6 +752,7 @@ void sdlCanvas::rectBlend(int x, int y, int w, int h, unsigned argb) {
 
 static bool tryGpuOval(sdlCanvas* self, int x1, int y1, int w, int h, unsigned argb, bool solid) {
     if (!self || w <= 0 || h <= 0) return true;
+    if (self->isLocked()) return false;
     GpuBack b;
     if (!gpuDrawTarget(self, b)) return false;
     int ox = 0, oy = 0;
@@ -1150,7 +1195,7 @@ void sdlCanvas::unlock() const {
 void sdlCanvas::setPixel(int x, int y, unsigned argb) {
     x += origin_x; if (x < viewport.left || x >= viewport.right)  return;
     y += origin_y; if (y < viewport.top || y >= viewport.bottom) return;
-    lock();
+    if (!lock()) return;
     setPixelFast(x, y, argb);
     unlock();
     Rect dmg(x, y, 1, 1);
@@ -1160,7 +1205,7 @@ void sdlCanvas::setPixel(int x, int y, unsigned argb) {
 unsigned sdlCanvas::getPixel(int x, int y) const {
     x += origin_x; if (x < viewport.left || x >= viewport.right)  return format.toARGB(mask_surf);
     y += origin_y; if (y < viewport.top || y >= viewport.bottom) return format.toARGB(mask_surf);
-    lockRO();
+    if (!lockRO()) return format.toARGB(mask_surf);
     unsigned p = getPixelFast(x, y);
     unlock();
     return p;
@@ -1188,7 +1233,8 @@ void sdlCanvas::copyPixel(int x, int y, sdlCanvas* src, int src_x, int src_y) {
     y += origin_y; if (y < viewport.top || y >= viewport.bottom) return;
     src_x += src->origin_x; if (src_x < src->viewport.left || src_x >= src->viewport.right) return;
     src_y += src->origin_y; if (src_y < src->viewport.top || src_y >= src->viewport.bottom) return;
-    lock(); src->lock();
+    if (!lock()) return;
+    if (!src->lock()) { unlock(); return; }
     copyPixelFast(x, y, src, src_x, src_y);
     src->unlock(); unlock();
 }
