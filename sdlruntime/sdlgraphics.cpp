@@ -1165,6 +1165,7 @@ bool sdlGraphics::ensureInstancingShader() {
 		}
 	}
 
+#if SDL_USE_LEGACY_D3DX
 	ID3DXBuffer* code = nullptr;
 	ID3DXBuffer* errors = nullptr;
 	HRESULT hr = D3DXCompileShader(INST_VSHADER_SRC, (UINT)strlen(INST_VSHADER_SRC), nullptr, nullptr, "main", "vs_3_0", 0, &code, &errors, nullptr);
@@ -1192,4 +1193,8 @@ bool sdlGraphics::ensureInstancingShader() {
 
 	// runtime->debugLog("Mesh instancing shader compiled!!");
 	return true;
+#else
+	inst_shader_load_failed = true;
+	return false;
+#endif
 }
