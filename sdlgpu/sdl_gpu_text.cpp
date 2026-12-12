@@ -450,6 +450,38 @@ bool HasPendingText() {
 	return !g_pending.empty();
 }
 
+static void DrawRanges(SDL_GPUDevice* dev, SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* pipe, const std::vector<DrawRange>& ranges);
+
+static bool UploadStagedText(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds) {
+	if (!dev || !cmds || g_staged.empty()) return false;
+	if (!EnsureTextVb(dev, (unsigned)g_staged.size())) return false;
+	unsigned bytes = (unsigned)g_staged.size() * (unsigned)sizeof(TextVertex);
+	SDL_GPUTransferBuffer* tb = AcquireUploadTransferBuffer(dev, bytes);
+	if (!tb) return false;
+	void* dst = SDL_MapGPUTransferBuffer(dev, tb, true);
+	if (!dst) {
+		ReleaseUploadTransferBuffer(dev, tb);
+		return false;
+	}
+	memcpy(dst, g_staged.data(), bytes);
+	SDL_UnmapGPUTransferBuffer(dev, tb);
+	SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmds);
+	if (!cp) {
+		ReleaseUploadTransferBuffer(dev, tb);
+		return false;
+	}
+	SDL_GPUTransferBufferLocation src{};
+	src.transfer_buffer = tb;
+	SDL_GPUBufferRegion reg{};
+	reg.buffer = g_textVb;
+	reg.offset = 0;
+	reg.size = bytes;
+	SDL_UploadToGPUBuffer(cp, &src, &reg, true);
+	SDL_EndGPUCopyPass(cp);
+	ReleaseUploadTransferBuffer(dev, tb);
+	return true;
+}
+
 bool PreparePendingText(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds) {
 	GpuLock lock;
 	g_staged.clear();
@@ -457,7 +489,6 @@ bool PreparePendingText(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds) {
 	if (!dev || !cmds) return false;
 	unsigned total = (unsigned)g_pending.size() * 6;
 	if (!total) return false;
-	if (!EnsureTextVb(dev, total)) return false;
 	g_staged.reserve(total);
 	for (auto& item : g_pending) {
 		if (item.target) continue;
@@ -472,27 +503,43 @@ bool PreparePendingText(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds) {
 		g_ranges.back().count += 6;
 	}
 	if (g_staged.empty() || g_ranges.empty()) return false;
-	unsigned bytes = (unsigned)g_staged.size() * (unsigned)sizeof(TextVertex);
-	SDL_GPUTransferBuffer* tb = AcquireUploadTransferBuffer(dev, bytes);
-	if (!tb) return false;
-	void* dst = SDL_MapGPUTransferBuffer(dev, tb, true);
-	if (!dst) {
-		ReleaseUploadTransferBuffer(dev, tb);
-		return false;
+	return UploadStagedText(dev, cmds);
+}
+
+bool PrepareBackbufferText(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds) {
+	GpuLock lock;
+	g_staged.clear();
+	g_ranges.clear();
+	if (!dev || !cmds) return false;
+	std::vector<PendingItem> keep;
+	keep.reserve(g_pending.size());
+	for (auto& item : g_pending) {
+		if (item.target) {
+			keep.push_back(item);
+			continue;
+		}
+		if (g_ranges.empty() || g_ranges.back().tex != item.tex || g_ranges.back().smooth != item.smooth) {
+			DrawRange r{};
+			r.tex = item.tex;
+			r.smooth = item.smooth;
+			r.first = (unsigned)g_staged.size();
+			g_ranges.push_back(r);
+		}
+		EmitQuad(g_staged, item.canvasW, item.canvasH, item.quad);
+		g_ranges.back().count += 6;
 	}
-	memcpy(dst, g_staged.data(), bytes);
-	SDL_UnmapGPUTransferBuffer(dev, tb);
-	SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmds);
-	SDL_GPUTransferBufferLocation src{};
-	src.transfer_buffer = tb;
-	SDL_GPUBufferRegion reg{};
-	reg.buffer = g_textVb;
-	reg.offset = 0;
-	reg.size = bytes;
-	SDL_UploadToGPUBuffer(cp, &src, &reg, true);
-	SDL_EndGPUCopyPass(cp);
-	ReleaseUploadTransferBuffer(dev, tb);
-	return true;
+	g_pending.swap(keep);
+	if (g_staged.empty() || g_ranges.empty()) return false;
+	return UploadStagedText(dev, cmds);
+}
+
+void DrawPreparedText(SDL_GPUDevice* dev, SDL_GPURenderPass* pass, int format) {
+	GpuLock lock;
+	if (!dev || !pass || g_ranges.empty()) return;
+	SDL_GPUGraphicsPipeline* pipe = EnsureTextPipeForFormat(dev, (SDL_GPUTextureFormat)format);
+	if (pipe) DrawRanges(dev, pass, pipe, g_ranges);
+	g_ranges.clear();
+	g_staged.clear();
 }
 
 static void DrawRanges(SDL_GPUDevice* dev, SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* pipe, const std::vector<DrawRange>& ranges) {

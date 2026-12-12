@@ -33,6 +33,8 @@ bool TakeBackbufferClear(unsigned* argb);
 bool HasPendingText();
 bool PreparePendingText(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds);
 void DrawPendingText(SDL_GPUDevice* dev, SDL_Window* win, SDL_GPURenderPass* pass);
+bool PrepareBackbufferText(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds);
+void DrawPreparedText(SDL_GPUDevice* dev, SDL_GPURenderPass* pass, int format);
 bool FlushPendingTextToCanvas(SDL_GPUDevice* dev, ::sdlCanvas* canvas);
 bool FlushPendingTextTargets(SDL_GPUDevice* dev);
 void SetActiveCanvasTarget(SDL_GPUDevice* dev, ::sdlCanvas* canvas);

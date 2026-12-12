@@ -171,7 +171,7 @@ namespace sdlgpu {
 	GpuShader* SDLSHADER_API CreateShaderFromSource(SDL_GPUDevice* dev, const char* source, const char* vsEntry, const char* psEntry, const char* includeDir) {
 		if (!dev || !source) return nullptr;
 		g_shaderError.clear();
-		return CompileFromSource(dev, source, nullptr, vsEntry, psEntry, includeDir, false);
+		return CompileFromSource(dev, source, nullptr, vsEntry, psEntry, includeDir, true);
 	}
 
 	static bool ReadShaderText(const char* path, std::string& out) {
@@ -245,7 +245,7 @@ namespace sdlgpu {
 			}
 			return CreateFromAsset(dev, asset, psEntry, vsEntry);
 		}
-		return CompileFromSource(dev, src.c_str(), path, vsEntry, psEntry, includeDir, false);
+		return CompileFromSource(dev, src.c_str(), path, vsEntry, psEntry, includeDir, true);
 	}
 
 	static SDL_GPUShader* MakeBuiltinVS(SDL_GPUDevice* dev, bool skinned) {

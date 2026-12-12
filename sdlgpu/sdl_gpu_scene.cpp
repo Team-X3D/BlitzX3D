@@ -29,6 +29,7 @@ static void ReleaseTargetsLocked(SDL_GPUDevice* dev, GpuSceneFrame& frame) {
 	frame.depthFormat = 0;
 	frame.depthSamples = 1;
 	frame.sampleCount = 1;
+	frame.depthCleared = false;
 	frame.createdClearValid = false;
 }
 
@@ -91,9 +92,7 @@ static bool EnsureTargets(GpuSceneFrame& frame) {
 		if (SDL_GPUTextureSupportsSampleCount(frame.dev, (SDL_GPUTextureFormat)colorFmt, SDL_GPU_SAMPLECOUNT_4)) want = 4;
 		else if (SDL_GPUTextureSupportsSampleCount(frame.dev, (SDL_GPUTextureFormat)colorFmt, SDL_GPU_SAMPLECOUNT_2)) want = 2;
 	}
-	if (!frame.colorTarget || frame.colorW != frame.targetW || frame.colorH != frame.targetH || frame.colorFormat != colorFmt || frame.colorSamples != want
-		|| !frame.createdClearValid
-		|| frame.createdClearR != frame.colorClearR || frame.createdClearG != frame.colorClearG || frame.createdClearB != frame.colorClearB) {
+	if (!frame.colorTarget || frame.colorW != frame.targetW || frame.colorH != frame.targetH || frame.colorFormat != colorFmt || frame.colorSamples != want) {
 		if (frame.colorTarget) { SDL_ReleaseGPUTexture(frame.dev, frame.colorTarget); frame.colorTarget = nullptr; }
 		if (frame.msaaColor) { SDL_ReleaseGPUTexture(frame.dev, frame.msaaColor); frame.msaaColor = nullptr; }
 		if (frame.ownedDepth) { SDL_ReleaseGPUTexture(frame.dev, frame.ownedDepth); frame.ownedDepth = nullptr; }
@@ -160,7 +159,7 @@ void SetSceneViewport(GpuSceneFrame& frame, int vpX, int vpY, int vpW, int vpH) 
 }
 
 bool BeginScenePass(GpuSceneFrame& frame, int vpX, int vpY, int vpW, int vpH,
-	float clearR, float clearG, float clearB, bool clearColor, bool clearDepth) {
+	float clearR, float clearG, float clearB, bool clearColor, bool clearDepth, bool useDepth) {
 	if (!frame.ready()) return false;
 	EndSceneFrame(frame);
 
@@ -191,16 +190,17 @@ bool BeginScenePass(GpuSceneFrame& frame, int vpX, int vpY, int vpW, int vpH,
 
 	SDL_GPUDepthStencilTargetInfo depthInfo{};
 	depthInfo.texture = frame.depthTarget;
-	depthInfo.load_op = (clearDepth || firstPass) ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
+	depthInfo.load_op = (clearDepth || !frame.depthCleared) ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
 	depthInfo.store_op = SDL_GPU_STOREOP_STORE;
 	depthInfo.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
 	depthInfo.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
 	depthInfo.clear_depth = 1.0f;
 	depthInfo.clear_stencil = 0;
-	depthInfo.cycle = firstPass;
+	depthInfo.cycle = depthInfo.load_op == SDL_GPU_LOADOP_CLEAR;
 
-	frame.pass = SDL_BeginGPURenderPass(frame.cmds, &colorInfo, 1, &depthInfo);
+	frame.pass = SDL_BeginGPURenderPass(frame.cmds, &colorInfo, 1, useDepth ? &depthInfo : nullptr);
 	if (!frame.pass) return false;
+	if (useDepth) frame.depthCleared = true;
 	InvalidateMeshState();
 	SetSceneViewport(frame, vpX, vpY, vpW, vpH);
 	frame.drew3D = true;
@@ -397,7 +397,7 @@ bool PresentSceneWithCanvas(SDL_GPUDevice* dev, SDL_Window* win, GpuSceneFrame& 
 
 	if (has3D) { int sxx, syy; unsigned sww, shh; SceneSourceRect(frame, sxx, syy, sww, shh); BlitSceneToSwap(cmds, frame.colorTarget, sxx, syy, sww, shh, target, sw, sh, clearColor); }
 
-	SDL_GPUTexture* canvasTex = canvas ? GetCanvasOverlayTextureBatched(dev, canvas, cmds, nullptr, has3D) : nullptr;
+	SDL_GPUTexture* canvasTex = (canvas && !canvas->isOverlayEmpty()) ? GetCanvasOverlayTextureBatched(dev, canvas, cmds, nullptr, false) : nullptr;
 	bool haveText = HasPendingText();
 	bool textReady = haveText && PreparePendingText(dev, cmds);
 	if (canvasTex || textReady || !has3D) {

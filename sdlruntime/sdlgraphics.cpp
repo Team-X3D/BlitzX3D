@@ -30,9 +30,11 @@ sdlGraphics::sdlGraphics(sdlRuntime* rt, IDirect3DDevice9Ex* dev, IDirect3DSurfa
 
 	front_canvas = frontBuffer ? new sdlCanvas(this, frontBuffer, 0) : new sdlCanvas(this, w, h, 0);
 	back_canvas = backBuffer ? new sdlCanvas(this, backBuffer, 0) : new sdlCanvas(this, w, h, 0);
+	if (!backBuffer && rt && rt->sdlGpu) back_canvas->format.setFormat(D3DFMT_A8R8G8B8);
 
 	front_canvas->cls();
 	back_canvas->cls();
+	if (!backBuffer && rt && rt->sdlGpu) back_canvas->clearCPUBits(0);
 
 	TTF_Init();
 

@@ -854,9 +854,14 @@ namespace sdlgpu {
 	}
 
 	void DrawCanvasOverlay(SDL_GPUDevice* dev, SDL_Window* win, SDL_GPURenderPass* pass, SDL_GPUTexture* tex) {
+		SDL_GPUTextureFormat fmt = (dev && win) ? SDL_GetGPUSwapchainTextureFormat(dev, win) : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+		DrawCanvasOverlayFormat(dev, (int)fmt, pass, tex);
+	}
+
+	void DrawCanvasOverlayFormat(SDL_GPUDevice* dev, int format, SDL_GPURenderPass* pass, SDL_GPUTexture* tex) {
 		GpuLock lock;
 		if (!dev || !pass || !tex) return;
-		SDL_GPUTextureFormat fmt = win ? SDL_GetGPUSwapchainTextureFormat(dev, win) : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+		SDL_GPUTextureFormat fmt = format ? (SDL_GPUTextureFormat)format : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 		if (!EnsureCanvasPipeline(dev, fmt)) return;
 		if (!EnsureCanvasVertices(dev)) return;
 		if (!g_canvasPipe || !g_canvasVB || !g_canvasSamp) return;

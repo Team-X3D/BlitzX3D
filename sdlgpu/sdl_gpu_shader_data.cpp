@@ -236,7 +236,11 @@ namespace sdlgpu {
 		std::wstring wtarget = vertex ? L"vs_6_0" : L"ps_6_0";
 		std::wstring cmd = L"\"" + exe + L"\" -spirv -E \"" + Widen(entry) + L"\" -T \"" + wtarget + L"\"";
 		cmd += vertex ? L" -DB3D_STAGE_VS" : L" -DB3D_STAGE_PS";
-		if (includeDir && includeDir[0]) cmd += L" -I \"" + Widen(includeDir) + L"\"";
+		if (includeDir && includeDir[0]) {
+			std::wstring winc = Widen(includeDir);
+			while (!winc.empty() && (winc.back() == L'\\' || winc.back() == L'/')) winc.pop_back();
+			cmd += L" -I \"" + winc + L"\"";
+		}
 		cmd += L" -Fo \"" + outPath + L"\" \"" + srcPath + L"\"";
 		std::string errText;
 		bool ok = RunProcess(exe, cmd, errText);

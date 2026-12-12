@@ -5,6 +5,7 @@
 #include "sdleffect.h"
 #include "sdlmesh.h"
 #include "../sdlgpu/sdl_gpu_texture.h"
+#include "../sdlgpu/sdl_gpu_text.h"
 #include "../sdlgpu/sdl_gpu_context.h"
 #include "../sdlgpu/sdl_gpu_mesh.h"
 #include "../sdlgpu/sdl_gpu_pipeline.h"
@@ -899,6 +900,23 @@ bool sdlScene::begin(const std::vector<sdlLight*>& lights) {
 			gpuFrame.externalDepth = nullptr;
 			gpuFrame.externalDepthW = gpuFrame.externalDepthH = 0;
 		}
+		if (target) {
+			SDL_GPUDevice* gdev = (SDL_GPUDevice*)graphics->runtime->sdlGpu;
+			RECT dirty;
+			bool hasCpu = !target->isOverlayEmpty() && target->getSDLDirtyRect(dirty);
+			bool hasQueued = sdlgpu::HasPendingText();
+			if (hasCpu || hasQueued) {
+				SDL_GPUTexture* overlay = hasCpu ? sdlgpu::GetCanvasOverlayTextureBatched(gdev, target, gpuFrame.cmds, nullptr, false) : nullptr;
+				bool queued = sdlgpu::PrepareBackbufferText(gdev, gpuFrame.cmds);
+				if (sdlgpu::BeginScenePass(gpuFrame, 0, 0, (int)gpuFrame.targetW, (int)gpuFrame.targetH, 0, 0, 0, false, false, false)) {
+					sdlgpu::SetSceneViewport(gpuFrame, 0, 0, (int)gpuFrame.colorW, (int)gpuFrame.colorH);
+					if (overlay) sdlgpu::DrawCanvasOverlayFormat(gdev, sdlgpu::SceneColorFormat(), gpuFrame.pass, overlay);
+					if (queued) sdlgpu::DrawPreparedText(gdev, gpuFrame.pass, sdlgpu::SceneColorFormat());
+					sdlgpu::EndSceneFrame(gpuFrame);
+					target->clearCPUBits(0);
+				}
+			}
+		}
 		SDL_WindowFlags wf = SDL_GetWindowFlags((SDL_Window*)graphics->runtime->sdlWindow);
 		gpuWinHidden = (wf & SDL_WINDOW_MINIMIZED) || (wf & SDL_WINDOW_HIDDEN);
 		gpuShadersOk = SDL_GetGPUShaderFormats((SDL_GPUDevice*)graphics->runtime->sdlGpu) != SDL_GPU_SHADERFORMAT_INVALID;
@@ -1086,7 +1104,7 @@ void sdlScene::computeGpuMeshUniforms(sdlgpu::MeshUniforms& u) const {
 				else { dx = 0.0f; dy = 0.0f; dz = 1.0f; }
 				u.lightSpotDir[i][0] = dx; u.lightSpotDir[i][1] = dy; u.lightSpotDir[i][2] = dz;
 				u.lightSpotDir[i][3] = L.Falloff;
-				u.lightSpotPrm[i][0] = L.Theta; u.lightSpotPrm[i][1] = L.Phi;
+				u.lightSpotPrm[i][0] = cosf(L.Theta * 0.5f); u.lightSpotPrm[i][1] = cosf(L.Phi * 0.5f);
 				u.lightSpotPrm[i][2] = 0.0f; u.lightSpotPrm[i][3] = 0.0f;
 			}
 		u.lightPos[i][3] = (float)L.Type;

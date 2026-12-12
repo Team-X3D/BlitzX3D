@@ -427,6 +427,7 @@ void sdlCanvas::releaseZBuffer() {
 }
 
 void sdlCanvas::damageImpl(const RECT& r, bool cpuSource) const {
+    overlayEmpty = false;
     if (cpuSource) {
         if (gpuNewer) syncFromGpu();
     }
@@ -561,7 +562,9 @@ void sdlCanvas::cls() {
         if (w > 0 && h > 0)
             sdlgpu::QueueRectFilled((SDL_GPUDevice*)graphics->runtime->sdlGpu, this, (unsigned)w, (unsigned)h, 0.0f, 0.0f, (float)w, (float)h, argb);
     }
-    fillRect(viewport, argb);
+    unsigned fillArgb = argb;
+    if (graphics && graphics->runtime && graphics->runtime->sdlGpu && this == graphics->getBackCanvas()) fillArgb |= 0xff000000u;
+    fillRect(viewport, fillArgb);
     damage(viewport);
 }
 
@@ -1168,9 +1171,44 @@ void sdlCanvas::releaseCPUBitsIfUnused() const {
     gpuNewer = true;
 }
 
+void sdlCanvas::clearCPUBits(unsigned argb) {
+    if (!cpu_bits) allocCPUStore(cpu_w, cpu_h);
+    if (!cpu_bits) return;
+    gpuNewer = false;
+    unsigned nat = format.fromARGB(argb);
+    int pitch = format.getPitch();
+    for (int y = 0; y < cpu_h; ++y) {
+        unsigned char* row = cpu_bits + (size_t)y * cpu_pitch;
+        if (pitch == 4) {
+            unsigned* p = (unsigned*)row;
+            for (int x = 0; x < cpu_w; ++x) p[x] = nat;
+        }
+        else if (pitch == 2) {
+            unsigned short* p = (unsigned short*)row;
+            for (int x = 0; x < cpu_w; ++x) p[x] = (unsigned short)nat;
+        }
+        else {
+            for (int x = 0; x < cpu_w; ++x) {
+                unsigned char* p = row + (size_t)x * pitch;
+                p[0] = nat & 0xff;
+                p[1] = (nat >> 8) & 0xff;
+                p[2] = (nat >> 16) & 0xff;
+            }
+        }
+    }
+    ++mod_cnt;
+    sdlDirtyRect.left = 0;
+    sdlDirtyRect.top = 0;
+    sdlDirtyRect.right = cpu_w;
+    sdlDirtyRect.bottom = cpu_h;
+    sdlDirtyValid = true;
+    overlayEmpty = ((argb >> 24) == 0);
+}
+
 bool sdlCanvas::lockImpl(bool ro) const {
     (void)ro;
     if (locked_cnt == 0) {
+        overlayEmpty = false;
         if (!ensureCPUBits()) return false;
         if (gpuNewer && !syncFromGpu()) return false;
         locked_pitch = cpu_pitch;

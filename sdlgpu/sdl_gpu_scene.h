@@ -80,6 +80,7 @@ struct GpuSceneFrame {
 
 	bool skipped = false;
 	bool drew3D = false;
+	bool depthCleared = false;
 
 	bool active() const { return pass != nullptr; }
 	bool ready() const { return cmds != nullptr && !skipped; }
@@ -87,7 +88,7 @@ struct GpuSceneFrame {
 
 bool BeginSceneFrame(GpuSceneFrame& frame, SDL_GPUDevice* dev, SDL_Window* win, unsigned targetW, unsigned targetH, unsigned displayW, unsigned displayH, bool antialias);
 bool BeginScenePass(GpuSceneFrame& frame, int vpX, int vpY, int vpW, int vpH,
-	float clearR, float clearG, float clearB, bool clearColor, bool clearDepth);
+	float clearR, float clearG, float clearB, bool clearColor, bool clearDepth, bool useDepth = true);
 void SetSceneViewport(GpuSceneFrame& frame, int vpX, int vpY, int vpW, int vpH);
 void RenderSceneMesh(GpuSceneFrame& frame, GpuMesh* mesh, const MeshUniforms& uniforms, int first_vert, int vert_cnt, int first_tri, int tri_cnt, const struct MeshDrawParams& p);
 void EndSceneFrame(GpuSceneFrame& frame);

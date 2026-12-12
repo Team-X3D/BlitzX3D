@@ -93,6 +93,8 @@ public:
 	//CPU STORE
 	bool ensureCPUBits()const;
 	void releaseCPUBitsIfUnused()const;
+	void clearCPUBits(unsigned argb);
+	bool isOverlayEmpty() const { return overlayEmpty; }
 
 	//PIXELS
 	void setPixel(int x, int y, unsigned argb);
@@ -194,6 +196,7 @@ private:
 
 	mutable RECT sdlDirtyRect;
 	mutable bool sdlDirtyValid;
+	mutable bool overlayEmpty = false;
 
 	mutable int cm_pitch;
 	mutable unsigned* cm_mask;

@@ -67,6 +67,7 @@ struct MeshStage {
 	SDL_GPUSampler* SDLPIPE_API GetDefaultMeshSampler(SDL_GPUDevice* dev);
 	void InvalidateMeshState();
 	void DrawCanvasOverlay(SDL_GPUDevice* dev, SDL_Window* win, SDL_GPURenderPass* pass, SDL_GPUTexture* tex);
+	void DrawCanvasOverlayFormat(SDL_GPUDevice* dev, int format, SDL_GPURenderPass* pass, SDL_GPUTexture* tex);
 	void SetGammaRamp(SDL_GPUDevice* dev, const unsigned short* ramp);
 	bool GammaActive(SDL_GPUDevice* dev);
 	SDL_GPUTexture* AcquireGammaComposite(SDL_GPUDevice* dev, SDL_GPUTextureFormat fmt, unsigned w, unsigned h);
