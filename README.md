@@ -40,7 +40,10 @@ Need help, have a question, or found a problem?
 | **SCP - Terror Hunt** | [ModDB](https://www.moddb.com/mods/scp-terror-hunt-mod) |
 | **SCP - Janitorial Work** | [ModDB](https://www.moddb.com/mods/scp-janitorial-work) |
 | **SCP - Chaos Containment** | [ModDB](https://www.moddb.com/mods/scp-chaos-containment) |
+| **YOU ARE NOT IMPORTANT** | [ModDB](https://www.moddb.com/mods/you-are-not-important) |
+| **SCP - Containment Breach Amended** | [ModDB](https://www.moddb.com/mods/scp-amended1) |
 | **SCP - Containment Breach Inclemency** | [ModDB](https://www.moddb.com/mods/cb-inclemency) |
+| **SCP - Treachery** | [ModDB](https://www.moddb.com/mods/treachery) |
 
 > [!NOTE]
 > The projects below use a separate fork of X3D. Issues you run into with them may not be present in BlitzX3D!
@@ -48,9 +51,6 @@ Need help, have a question, or found a problem?
 | Project | Link |
 |---|---|
 | **SCP - Containment Breach Ultimate Edition Reborn 1.6** | [GitHub](https://github.com/SnoeGit/scpcb-ue-my) |
-| **SCP - Containment Breach Amended** | [ModDB](https://www.moddb.com/mods/scp-amended1) |
-| **SCP - Treachery** | [ModDB](https://www.moddb.com/mods/treachery) |
-| **YOU ARE NOT IMPORTANT** | [ModDB](https://www.moddb.com/mods/you-are-not-important) |
 
 ## Verified & total support
 
@@ -101,6 +101,7 @@ AI-generated PRs, issues, and descriptions are not accepted.
   ```
   (Or clone with `git clone --recurse-submodules`.) SDL3 is linked statically, so no `SDL3.dll` needs to be shipped alongside the builds.
 - `LLVM-C.dll` isn't committed, but is needed. Get it here [LLVM 21.1.8 win32](https://github.com/llvm/llvm-project/releases/download/llvmorg-21.1.8/LLVM-21.1.8-win32.exe) and copy `bin\LLVM-C.dll` to `vendor/llvm32/bin/`.
+- The DirectX Shader Compiler is required too. Get it here [DXC](https://github.com/microsoft/DirectXShaderCompiler/releases/latest), copy `bin\x64\dxc.exe`, `dxcompiler.dll` and `dxil.dll` to `tools\dxc-x64`, and the x86 `dxcompiler.dll` + `dxil.dll` from the Windows SDK to `tools\dxc-x86`.
 
 ### Encryption
 
