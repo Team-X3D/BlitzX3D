@@ -2141,9 +2141,17 @@ void  bbEntityAutoFade(Model* m, float nr, float fr) {
 	m->setAutoFade(nr, fr);
 }
 
+static bool canOrder(Entity* e) {
+	if (e->getModel() || e->getCamera()) return true;
+	for (Entity* c = e->children(); c; c = c->successor()) {
+		if (canOrder(c)) return true;
+	}
+	return false;
+}
+
 void  bbEntityOrder(Object* o, int n) {
 	debugEntity(o, "EntityOrder");
-	if (!o->getModel() && !o->getCamera()) {
+	if (!canOrder(o)) {
 		ErrorLog("EntityOrder", MultiLang::entity_not_model_or_camera);
 	}
 	o->setOrder(n);

@@ -35,7 +35,7 @@ public:
 	void setCollisionType(int type);
 	void setCollisionRadii(const Vector& radii);
 	void setCollisionBox(const Box& box);
-	void setOrder(int n) { order = n; }
+	void setOrder(int n) { order = n; order_set = true; }
 	void setPickGeometry(int n) { if(pick_geom != n) { pick_geom = n; bumpEnum(); } }
 	void setObscurer(bool t) { if(obscurer != t) { obscurer = t; bumpEnum(); } }
 	void setMask(int n) { mask = n; }
@@ -61,7 +61,7 @@ public:
 	int getCollisionType()const;
 	const Vector& getCollisionRadii()const;
 	const Box& getCollisionBox()const;
-	int getOrder()const { return order; }
+	int getOrder()const;
 	const Vector& getVelocity()const;
 	const Collisions& getCollisions()const;
 	const Transform& getRenderTform()const;
@@ -76,6 +76,7 @@ public:
 private:
 	int coll_type;
 	int order;
+	bool order_set;
 	Vector coll_radii;
 	Collisions colls;
 	bool captured;

@@ -4,7 +4,7 @@
 extern gxRuntime* gx_runtime;
 
 Object::Object() :
-	order(0), animator(0), last_copy(0),
+	order(0), order_set(false), animator(0), last_copy(0),
 	coll_type(0), coll_radii(Vector(1, 1, 1)), coll_box(Box(Vector(-1, -1, -1), Vector(1, 1, 1))),
 	pick_geom(0), obscurer(false), captured(false) {
 	reset();
@@ -12,7 +12,7 @@ Object::Object() :
 
 Object::Object(const Object& o) :
 	Entity(o),
-	order(o.order), animator(0), last_copy(0),
+	order(o.order), order_set(o.order_set), animator(0), last_copy(0),
 	coll_type(o.coll_type), coll_radii(o.coll_radii), coll_box(o.coll_box),
 	pick_geom(o.pick_geom), obscurer(o.obscurer), captured(false) {
 	reset();
@@ -38,6 +38,14 @@ void Object::reset() {
 	colls.clear();
 	velocity = Vector();
 	prev_tform = getWorldTform();
+}
+
+int Object::getOrder()const {
+	for (Entity* e = const_cast<Object*>(this); e; e = e->getParent()) {
+		Object* o = e->getObject();
+		if (o && o->order_set) return o->order;
+	}
+	return 0;
 }
 
 void Object::setCollisionType(int type) {
