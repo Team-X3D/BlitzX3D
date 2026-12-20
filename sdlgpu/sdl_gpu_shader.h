@@ -2,6 +2,7 @@
 #define SDL_GPU_SHADER_H
 
 #include <SDL3/SDL_gpu.h>
+#include <vector>
 
 #ifdef _WIN32
 #define SDLSHADER_API __stdcall
@@ -23,6 +24,19 @@ bool SDLSHADER_API ShaderSetFloat(GpuShader* s, const char* name, float value);
 bool SDLSHADER_API ShaderSetVector(GpuShader* s, const char* name, const float value[4]);
 bool SDLSHADER_API ShaderSetMatrix(GpuShader* s, const char* name, const float value[16]);
 bool SDLSHADER_API ShaderSetTexture(GpuShader* s, const char* name, SDL_GPUTexture* tex);
+void SDLSHADER_API ShaderSetTextureAll(GpuShader* s, SDL_GPUTexture* tex);
+
+struct ShaderUniformData {
+	struct Entry {
+		unsigned binding = 0;
+		bool fragment = false;
+		std::vector<unsigned char> data;
+	};
+	std::vector<Entry> entries;
+};
+
+bool SDLSHADER_API CaptureShaderUniforms(GpuShader* s, ShaderUniformData& out);
+void SDLSHADER_API PushCapturedUniforms(const ShaderUniformData& d, SDL_GPUCommandBuffer* cmds);
 
 struct FxSamplerInfo {
 	const char* name;

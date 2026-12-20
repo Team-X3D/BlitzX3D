@@ -180,6 +180,7 @@ private:
 	bool gpuOnlyFrame = true;
 	bool gpuWinHidden = false;
 	bool gpuShadersOk = false;
+	bool preScene2DFlushed = false;
 
 	bool bumpNormalize = false;
 	float bumpUniformScale = 1.0f;
@@ -217,6 +218,7 @@ private:
 	void computeGpuSkinnedUniforms(sdlgpu::MeshUniforms& u) const;
 	void fillGpuDrawParams(struct sdlgpu::MeshDrawParams& p, struct SDL_GPUDevice* dev);
 	bool gpuTexGenOk() const;
+	void flushPreScene2D(bool clearColor);
 };
 
 #endif

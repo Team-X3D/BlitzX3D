@@ -372,8 +372,8 @@ namespace sdlgpu {
 		info.depth_stencil_state.front_stencil_state.compare_op = SDL_GPU_COMPAREOP_ALWAYS;
 		info.target_info.num_color_targets = 1;
 		info.target_info.color_target_descriptions = &target;
-		info.target_info.has_depth_stencil_target = true;
-		info.target_info.depth_stencil_format = (SDL_GPUTextureFormat)depthFormat;
+		info.target_info.has_depth_stencil_target = depthFormat != 0;
+		info.target_info.depth_stencil_format = depthFormat ? (SDL_GPUTextureFormat)depthFormat : SDL_GPU_TEXTUREFORMAT_INVALID;
 
 		SDL_PropertiesID pipeProps = SDL_CreateProperties();
 		if (pipeProps) SDL_SetStringProperty(pipeProps, SDL_PROP_GPU_GRAPHICSPIPELINE_CREATE_NAME_STRING, "b3d_shader");
@@ -450,6 +450,36 @@ namespace sdlgpu {
 		if (it == s->texIndex.end()) return false;
 		s->texBind[it->second] = tex;
 		return true;
+	}
+
+	void SDLSHADER_API ShaderSetTextureAll(GpuShader* s, SDL_GPUTexture* tex) {
+		if (!s || !tex) return;
+		unsigned n = s->samplerCount;
+		if (n > 8) n = 8;
+		for (unsigned i = 0; i < n; ++i) s->texBind[i] = tex;
+	}
+
+	bool SDLSHADER_API CaptureShaderUniforms(GpuShader* s, ShaderUniformData& out) {
+		out.entries.clear();
+		if (!s) return false;
+		for (auto& b : s->ubos) {
+			if (b.data.empty()) continue;
+			ShaderUniformData::Entry e;
+			e.binding = b.binding;
+			e.fragment = b.fragment;
+			e.data = b.data;
+			out.entries.push_back(std::move(e));
+		}
+		return !out.entries.empty();
+	}
+
+	void SDLSHADER_API PushCapturedUniforms(const ShaderUniformData& d, SDL_GPUCommandBuffer* cmds) {
+		if (!cmds) return;
+		for (auto& e : d.entries) {
+			if (e.data.empty()) continue;
+			if (e.fragment) SDL_PushGPUFragmentUniformData(cmds, e.binding, e.data.data(), (unsigned)e.data.size());
+			else SDL_PushGPUVertexUniformData(cmds, e.binding, e.data.data(), (unsigned)e.data.size());
+		}
 	}
 
 	unsigned SDLSHADER_API ShaderFxSamplerCount(GpuShader* s) {

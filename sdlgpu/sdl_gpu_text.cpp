@@ -1,6 +1,7 @@
 #include "sdl_gpu_text.h"
 #include "sdl_gpu_lock.h"
 #include "sdl_gpu_pipeline.h"
+#include "sdl_gpu_shader.h"
 #include "sdl_gpu_texture.h"
 
 #include "../sdlruntime/std.h"
@@ -48,6 +49,9 @@ struct PendingItem {
 	unsigned canvasW = 1;
 	unsigned canvasH = 1;
 	PendingQuad quad;
+	GpuShader* shader = nullptr;
+	ShaderUniformData uniforms;
+	bool blend = true;
 };
 
 struct DrawRange {
@@ -55,6 +59,28 @@ struct DrawRange {
 	bool smooth = true;
 	unsigned first = 0;
 	unsigned count = 0;
+};
+
+struct EffectVertex {
+	float x = 0.0f, y = 0.0f, z = 0.0f;
+	float nx = 0.0f, ny = 0.0f, nz = 0.0f;
+	unsigned color = 0xffffffff;
+	float u = 0.0f, v = 0.0f;
+	float u1 = 0.0f, v1 = 0.0f;
+};
+
+struct EffectCmd {
+	GpuShader* shader = nullptr;
+	ShaderUniformData uniforms;
+	SDL_GPUTexture* tex = nullptr;
+	bool blend = true;
+	unsigned first = 0;
+};
+
+struct DrawCmd {
+	int kind = 0;
+	DrawRange range;
+	unsigned effect = 0;
 };
 
 SDL_GPUDevice* g_textDev = nullptr;
@@ -66,10 +92,15 @@ SDL_GPUTexture* g_textWhite = nullptr;
 SDL_GPUDevice* g_textVbDev = nullptr;
 SDL_GPUBuffer* g_textVb = nullptr;
 unsigned g_textVbCap = 0;
+SDL_GPUDevice* g_effectVbDev = nullptr;
+SDL_GPUBuffer* g_effectVb = nullptr;
+unsigned g_effectVbCap = 0;
 
 std::vector<PendingItem> g_pending;
 std::vector<TextVertex> g_staged;
-std::vector<DrawRange> g_ranges;
+std::vector<EffectVertex> g_effectVerts;
+std::vector<EffectCmd> g_effects;
+std::vector<DrawCmd> g_cmds;
 
 ::sdlCanvas* g_activeTarget = nullptr;
 
@@ -107,9 +138,13 @@ void TeardownPipe() {
 void TeardownVb() {
 	GpuLock lock;
 	if (g_textVb && g_textVbDev) SDL_ReleaseGPUBuffer(g_textVbDev, g_textVb);
+	if (g_effectVb && g_effectVbDev) SDL_ReleaseGPUBuffer(g_effectVbDev, g_effectVb);
 	g_textVb = nullptr;
 	g_textVbCap = 0;
 	g_textVbDev = nullptr;
+	g_effectVb = nullptr;
+	g_effectVbCap = 0;
+	g_effectVbDev = nullptr;
 }
 
 SDL_GPUTexture* EnsureTextWhite(SDL_GPUDevice* dev) {
@@ -323,7 +358,10 @@ void EmitQuad(std::vector<TextVertex>& out, unsigned canvasW, unsigned canvasH, 
 bool EnsureTextVb(SDL_GPUDevice* dev, unsigned needVerts) {
 	GpuLock lock;
 	if (g_textVb && g_textVbDev == dev && g_textVbCap >= needVerts) return true;
-	TeardownVb();
+	if (g_textVb && g_textVbDev) SDL_ReleaseGPUBuffer(g_textVbDev, g_textVb);
+	g_textVb = nullptr;
+	g_textVbCap = 0;
+	g_textVbDev = nullptr;
 	unsigned cap = needVerts < 1024 ? 1024 : needVerts;
 	cap = (cap + 1023) & ~1023u;
 	SDL_GPUBufferCreateInfo bi{};
@@ -333,6 +371,25 @@ bool EnsureTextVb(SDL_GPUDevice* dev, unsigned needVerts) {
 	if (!g_textVb) return false;
 	g_textVbDev = dev;
 	g_textVbCap = cap;
+	return true;
+}
+
+bool EnsureEffectVb(SDL_GPUDevice* dev, unsigned needVerts) {
+	GpuLock lock;
+	if (g_effectVb && g_effectVbDev == dev && g_effectVbCap >= needVerts) return true;
+	if (g_effectVb && g_effectVbDev) SDL_ReleaseGPUBuffer(g_effectVbDev, g_effectVb);
+	g_effectVb = nullptr;
+	g_effectVbCap = 0;
+	g_effectVbDev = nullptr;
+	unsigned cap = needVerts < 256 ? 256 : needVerts;
+	cap = (cap + 255) & ~255u;
+	SDL_GPUBufferCreateInfo bi{};
+	bi.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+	bi.size = cap * (unsigned)sizeof(EffectVertex);
+	g_effectVb = SDL_CreateGPUBuffer(dev, &bi);
+	if (!g_effectVb) return false;
+	g_effectVbDev = dev;
+	g_effectVbCap = cap;
 	return true;
 }
 
@@ -445,12 +502,35 @@ bool QueueSpriteQuad(SDL_GPUDevice* dev, ::sdlCanvas* target, SDL_GPUTexture* te
 	return true;
 }
 
+bool QueueEffectQuad(SDL_GPUDevice* dev, ::sdlCanvas* target, GpuShader* shader, const ShaderUniformData& uniforms, SDL_GPUTexture* tex, unsigned canvasW, unsigned canvasH, const TextQuad* quad, unsigned texW, unsigned texH, bool blend) {
+	GpuLock lock;
+	if (!dev || !shader || !tex || !quad || !canvasW || !canvasH || !texW || !texH) return false;
+	if (quad->destW <= 0.0f || quad->destH <= 0.0f || quad->srcW <= 0.0f || quad->srcH <= 0.0f) return true;
+	PendingItem item{};
+	item.target = target;
+	item.tex = tex;
+	item.shader = shader;
+	item.uniforms = uniforms;
+	item.blend = blend;
+	item.canvasW = canvasW;
+	item.canvasH = canvasH;
+	item.quad.dx = quad->destX;
+	item.quad.dy = quad->destY;
+	item.quad.dw = quad->destW;
+	item.quad.dh = quad->destH;
+	item.quad.u0 = quad->srcX / (float)texW;
+	item.quad.v0 = quad->srcY / (float)texH;
+	item.quad.u1 = (quad->srcX + quad->srcW) / (float)texW;
+	item.quad.v1 = (quad->srcY + quad->srcH) / (float)texH;
+	item.quad.color = PackTextColor(quad->color);
+	g_pending.push_back(std::move(item));
+	return true;
+}
+
 bool HasPendingText() {
 	GpuLock lock;
 	return !g_pending.empty();
 }
-
-static void DrawRanges(SDL_GPUDevice* dev, SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* pipe, const std::vector<DrawRange>& ranges);
 
 static bool UploadStagedText(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds) {
 	if (!dev || !cmds || g_staged.empty()) return false;
@@ -482,111 +562,198 @@ static bool UploadStagedText(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds) {
 	return true;
 }
 
-bool PreparePendingText(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds) {
-	GpuLock lock;
+static void EmitEffectQuad(std::vector<EffectVertex>& out, const PendingQuad& q) {
+	float x0 = q.dx;
+	float y0 = q.dy;
+	float x1 = q.dx + q.dw;
+	float y1 = q.dy + q.dh;
+	auto push = [&](float x, float y, float u, float v) {
+		EffectVertex vert{};
+		vert.x = x;
+		vert.y = y;
+		vert.z = 0.5f;
+		vert.u = u;
+		vert.v = v;
+		out.push_back(vert);
+	};
+	push(x0, y0, q.u0, q.v0);
+	push(x1, y0, q.u1, q.v0);
+	push(x1, y1, q.u1, q.v1);
+	push(x0, y0, q.u0, q.v0);
+	push(x1, y1, q.u1, q.v1);
+	push(x0, y1, q.u0, q.v1);
+}
+
+static void StageItems(::sdlCanvas* wantTarget, bool consume) {
 	g_staged.clear();
-	g_ranges.clear();
-	if (!dev || !cmds) return false;
-	unsigned total = (unsigned)g_pending.size() * 6;
-	if (!total) return false;
-	g_staged.reserve(total);
+	g_effectVerts.clear();
+	g_effects.clear();
+	g_cmds.clear();
+	std::vector<PendingItem> keep;
+	if (consume) keep.reserve(g_pending.size());
 	for (auto& item : g_pending) {
-		if (item.target) continue;
-		if (g_ranges.empty() || g_ranges.back().tex != item.tex || g_ranges.back().smooth != item.smooth) {
-			DrawRange r{};
-			r.tex = item.tex;
-			r.smooth = item.smooth;
-			r.first = (unsigned)g_staged.size();
-			g_ranges.push_back(r);
+		if (item.target != wantTarget) {
+			if (consume) keep.push_back(item);
+			continue;
+		}
+		if (item.shader) {
+			EffectCmd ec;
+			ec.shader = item.shader;
+			ec.uniforms = item.uniforms;
+			ec.tex = item.tex;
+			ec.blend = item.blend;
+			ec.first = (unsigned)g_effectVerts.size();
+			EmitEffectQuad(g_effectVerts, item.quad);
+			DrawCmd dc;
+			dc.kind = 1;
+			dc.effect = (unsigned)g_effects.size();
+			g_effects.push_back(std::move(ec));
+			g_cmds.push_back(dc);
+			continue;
+		}
+		if (g_cmds.empty() || g_cmds.back().kind != 0 || g_cmds.back().range.tex != item.tex || g_cmds.back().range.smooth != item.smooth) {
+			DrawCmd dc;
+			dc.kind = 0;
+			dc.range.tex = item.tex;
+			dc.range.smooth = item.smooth;
+			dc.range.first = (unsigned)g_staged.size();
+			g_cmds.push_back(dc);
 		}
 		EmitQuad(g_staged, item.canvasW, item.canvasH, item.quad);
-		g_ranges.back().count += 6;
+		g_cmds.back().range.count += 6;
 	}
-	if (g_staged.empty() || g_ranges.empty()) return false;
-	return UploadStagedText(dev, cmds);
+	if (consume) g_pending.swap(keep);
+}
+
+static bool UploadStagedEffects(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds) {
+	if (!dev || !cmds || g_effectVerts.empty()) return false;
+	if (!EnsureEffectVb(dev, (unsigned)g_effectVerts.size())) return false;
+	unsigned bytes = (unsigned)g_effectVerts.size() * (unsigned)sizeof(EffectVertex);
+	SDL_GPUTransferBuffer* tb = AcquireUploadTransferBuffer(dev, bytes);
+	if (!tb) return false;
+	void* dst = SDL_MapGPUTransferBuffer(dev, tb, true);
+	if (!dst) {
+		ReleaseUploadTransferBuffer(dev, tb);
+		return false;
+	}
+	memcpy(dst, g_effectVerts.data(), bytes);
+	SDL_UnmapGPUTransferBuffer(dev, tb);
+	SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmds);
+	if (!cp) {
+		ReleaseUploadTransferBuffer(dev, tb);
+		return false;
+	}
+	SDL_GPUTransferBufferLocation src{};
+	src.transfer_buffer = tb;
+	SDL_GPUBufferRegion reg{};
+	reg.buffer = g_effectVb;
+	reg.offset = 0;
+	reg.size = bytes;
+	SDL_UploadToGPUBuffer(cp, &src, &reg, true);
+	SDL_EndGPUCopyPass(cp);
+	ReleaseUploadTransferBuffer(dev, tb);
+	return true;
+}
+
+static bool UploadStaged(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds) {
+	if (!g_staged.empty() && !UploadStagedText(dev, cmds)) return false;
+	if (!g_effectVerts.empty() && !UploadStagedEffects(dev, cmds)) return false;
+	return true;
+}
+
+static void DrawCommands(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds, SDL_GPURenderPass* pass, int format) {
+	if (!dev || !cmds || !pass || g_cmds.empty()) return;
+	SDL_GPUGraphicsPipeline* bound = nullptr;
+	SDL_GPUBuffer* boundVb = nullptr;
+	for (auto& c : g_cmds) {
+		if (c.kind == 0) {
+			if (!c.range.tex || !c.range.count || !g_textVb) continue;
+			SDL_GPUGraphicsPipeline* pipe = EnsureTextPipeForFormat(dev, (SDL_GPUTextureFormat)format);
+			if (!pipe) continue;
+			if (bound != pipe) {
+				InvalidateMeshState();
+				SDL_BindGPUGraphicsPipeline(pass, pipe);
+				bound = pipe;
+			}
+			if (boundVb != g_textVb) {
+				SDL_GPUBufferBinding vb{};
+				vb.buffer = g_textVb;
+				SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
+				boundVb = g_textVb;
+			}
+			SDL_GPUTextureSamplerBinding b{};
+			b.texture = c.range.tex;
+			b.sampler = c.range.smooth ? g_textLinear : g_textNearest;
+			if (!b.sampler) continue;
+			SDL_BindGPUFragmentSamplers(pass, 0, &b, 1);
+			SDL_DrawGPUPrimitives(pass, c.range.count, 1, c.range.first, 0);
+		}
+		else {
+			if (c.effect >= g_effects.size()) continue;
+			EffectCmd& e = g_effects[c.effect];
+			if (!e.shader || !e.tex || !g_effectVb) continue;
+			SDL_GPUGraphicsPipeline* pipe = ShaderPipeline(e.shader, dev, format, 0,
+				e.blend ? MESH_BLEND_ALPHA : MESH_BLEND_REPLACE, MESH_Z_DISABLE, SDL_GPU_CULLMODE_NONE, false, 1, false);
+			if (!pipe) continue;
+			if (bound != pipe) {
+				InvalidateMeshState();
+				SDL_BindGPUGraphicsPipeline(pass, pipe);
+				bound = pipe;
+			}
+			if (boundVb != g_effectVb) {
+				SDL_GPUBufferBinding vb{};
+				vb.buffer = g_effectVb;
+				SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
+				boundVb = g_effectVb;
+			}
+			ShaderSetTextureAll(e.shader, e.tex);
+			ShaderBindTextures(e.shader, dev, pass);
+			PushCapturedUniforms(e.uniforms, cmds);
+			SDL_DrawGPUPrimitives(pass, 6, 1, e.first, 0);
+		}
+	}
+}
+
+bool PreparePendingText(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds) {
+	GpuLock lock;
+	if (!dev || !cmds) return false;
+	StageItems(nullptr, false);
+	if (g_cmds.empty()) return false;
+	return UploadStaged(dev, cmds);
+}
+
+void DiscardBackbufferText() {
+	GpuLock lock;
+	std::vector<PendingItem> keep;
+	keep.reserve(g_pending.size());
+	for (auto& item : g_pending) {
+		if (item.target) keep.push_back(item);
+	}
+	g_pending.swap(keep);
 }
 
 bool PrepareBackbufferText(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds) {
 	GpuLock lock;
-	g_staged.clear();
-	g_ranges.clear();
 	if (!dev || !cmds) return false;
-	std::vector<PendingItem> keep;
-	keep.reserve(g_pending.size());
-	for (auto& item : g_pending) {
-		if (item.target) {
-			keep.push_back(item);
-			continue;
-		}
-		if (g_ranges.empty() || g_ranges.back().tex != item.tex || g_ranges.back().smooth != item.smooth) {
-			DrawRange r{};
-			r.tex = item.tex;
-			r.smooth = item.smooth;
-			r.first = (unsigned)g_staged.size();
-			g_ranges.push_back(r);
-		}
-		EmitQuad(g_staged, item.canvasW, item.canvasH, item.quad);
-		g_ranges.back().count += 6;
-	}
-	g_pending.swap(keep);
-	if (g_staged.empty() || g_ranges.empty()) return false;
-	return UploadStagedText(dev, cmds);
+	StageItems(nullptr, true);
+	if (g_cmds.empty()) return false;
+	return UploadStaged(dev, cmds);
 }
 
-void DrawPreparedText(SDL_GPUDevice* dev, SDL_GPURenderPass* pass, int format) {
+void DrawPreparedText(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds, SDL_GPURenderPass* pass, int format) {
 	GpuLock lock;
-	if (!dev || !pass || g_ranges.empty()) return;
-	SDL_GPUGraphicsPipeline* pipe = EnsureTextPipeForFormat(dev, (SDL_GPUTextureFormat)format);
-	if (pipe) DrawRanges(dev, pass, pipe, g_ranges);
-	g_ranges.clear();
+	DrawCommands(dev, cmds, pass, format);
+	g_cmds.clear();
 	g_staged.clear();
+	g_effectVerts.clear();
+	g_effects.clear();
 }
 
-static void DrawRanges(SDL_GPUDevice* dev, SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* pipe, const std::vector<DrawRange>& ranges) {
-	if (!dev || !pass || !pipe || !g_textVb || ranges.empty()) return;
-	InvalidateMeshState();
-	SDL_BindGPUGraphicsPipeline(pass, pipe);
-	SDL_GPUBufferBinding vb{};
-	vb.buffer = g_textVb;
-	vb.offset = 0;
-	SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
-	for (auto& r : ranges) {
-		if (!r.tex || !r.count) continue;
-		SDL_GPUTextureSamplerBinding b{};
-		b.texture = r.tex;
-		b.sampler = r.smooth ? g_textLinear : g_textNearest;
-		if (!b.sampler) continue;
-		SDL_BindGPUFragmentSamplers(pass, 0, &b, 1);
-		SDL_DrawGPUPrimitives(pass, r.count, 1, r.first, 0);
-	}
-}
-
-void DrawPendingText(SDL_GPUDevice* dev, SDL_Window* win, SDL_GPURenderPass* pass) {
+void DrawPendingText(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds, SDL_Window* win, SDL_GPURenderPass* pass) {
 	GpuLock lock;
-	if (!dev || !pass || g_ranges.empty()) return;
+	if (!dev || !pass) return;
 	SDL_GPUTextureFormat fmt = win ? SDL_GetGPUSwapchainTextureFormat(dev, win) : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-	SDL_GPUGraphicsPipeline* pipe = EnsureTextPipeForFormat(dev, fmt);
-	if (!pipe) return;
-	DrawRanges(dev, pass, pipe, g_ranges);
-}
-
-static bool TakePendingForTarget(::sdlCanvas* target, std::vector<DrawRange>& ranges) {
-	std::vector<PendingItem> keep;
-	keep.reserve(g_pending.size());
-	for (auto& item : g_pending) {
-		if (item.target != target) { keep.push_back(item); continue; }
-		if (ranges.empty() || ranges.back().tex != item.tex || ranges.back().smooth != item.smooth) {
-			DrawRange r{};
-			r.tex = item.tex;
-			r.smooth = item.smooth;
-			r.first = (unsigned)g_staged.size();
-			ranges.push_back(r);
-		}
-		EmitQuad(g_staged, item.canvasW, item.canvasH, item.quad);
-		ranges.back().count += 6;
-	}
-	g_pending.swap(keep);
-	return !ranges.empty();
+	DrawCommands(dev, cmds, pass, (int)fmt);
 }
 
 bool FlushPendingTextToCanvas(SDL_GPUDevice* dev, ::sdlCanvas* canvas) {
@@ -597,32 +764,11 @@ bool FlushPendingTextToCanvas(SDL_GPUDevice* dev, ::sdlCanvas* canvas) {
 	if (!has) return true;
 	SDL_GPUTexture* rt = EnsureCanvasRenderTarget(dev, canvas);
 	if (!rt) return false;
-	std::vector<DrawRange> ranges;
-	g_staged.clear();
-	if (!TakePendingForTarget(canvas, ranges)) return true;
-	if (!EnsureTextVb(dev, (unsigned)g_staged.size())) return false;
-	SDL_GPUGraphicsPipeline* pipe = EnsureTextPipeForFormat(dev, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
-	if (!pipe) return false;
-
-	unsigned bytes = (unsigned)g_staged.size() * (unsigned)sizeof(TextVertex);
+	StageItems(canvas, true);
+	if (g_cmds.empty()) return true;
 	SDL_GPUCommandBuffer* cmds = SDL_AcquireGPUCommandBuffer(dev);
 	if (!cmds) return false;
-	SDL_GPUTransferBuffer* tb = AcquireUploadTransferBuffer(dev, bytes);
-	if (!tb) { SDL_CancelGPUCommandBuffer(cmds); return false; }
-	void* dst = SDL_MapGPUTransferBuffer(dev, tb, true);
-	if (!dst) { ReleaseUploadTransferBuffer(dev, tb); SDL_CancelGPUCommandBuffer(cmds); return false; }
-	memcpy(dst, g_staged.data(), bytes);
-	SDL_UnmapGPUTransferBuffer(dev, tb);
-	SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmds);
-	SDL_GPUTransferBufferLocation src{};
-	src.transfer_buffer = tb;
-	SDL_GPUBufferRegion reg{};
-	reg.buffer = g_textVb;
-	reg.offset = 0;
-	reg.size = bytes;
-	SDL_UploadToGPUBuffer(cp, &src, &reg, true);
-	SDL_EndGPUCopyPass(cp);
-	ReleaseUploadTransferBuffer(dev, tb);
+	if (!UploadStaged(dev, cmds)) { SDL_CancelGPUCommandBuffer(cmds); return false; }
 
 	SDL_GPUColorTargetInfo ci{};
 	ci.texture = rt;
@@ -639,9 +785,14 @@ bool FlushPendingTextToCanvas(SDL_GPUDevice* dev, ::sdlCanvas* canvas) {
 	SDL_SetGPUViewport(pass, &vp);
 	SDL_Rect sc{ 0, 0, canvas->getWidth(), canvas->getHeight() };
 	SDL_SetGPUScissor(pass, &sc);
-	DrawRanges(dev, pass, pipe, ranges);
+	DrawCommands(dev, cmds, pass, (int)SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
 	SDL_EndGPURenderPass(pass);
-	return SDL_SubmitGPUCommandBuffer(cmds);
+	bool ok = SDL_SubmitGPUCommandBuffer(cmds);
+	g_cmds.clear();
+	g_staged.clear();
+	g_effectVerts.clear();
+	g_effects.clear();
+	return ok;
 }
 
 bool FlushPendingTextTargets(SDL_GPUDevice* dev) {
@@ -700,7 +851,9 @@ void ClearPendingText() {
 	GpuLock lock;
 	g_pending.clear();
 	g_staged.clear();
-	g_ranges.clear();
+	g_effectVerts.clear();
+	g_effects.clear();
+	g_cmds.clear();
 	g_backClearSet = false;
 }
 

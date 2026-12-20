@@ -326,7 +326,7 @@ bool PresentSceneFrame(SDL_GPUDevice* dev, SDL_Window* win, GpuSceneFrame& frame
 			SDL_Rect sc{};
 			sc.x = 0; sc.y = 0; sc.w = (int)sw; sc.h = (int)sh;
 			SDL_SetGPUScissor(pass, &sc);
-			DrawPendingText(dev, win, pass);
+			DrawPendingText(dev, cmds, win, pass);
 			SDL_EndGPURenderPass(pass);
 		}
 	}
@@ -417,7 +417,7 @@ bool PresentSceneWithCanvas(SDL_GPUDevice* dev, SDL_Window* win, GpuSceneFrame& 
 			sc.x = 0; sc.y = 0; sc.w = (int)sw; sc.h = (int)sh;
 			SDL_SetGPUScissor(pass, &sc);
 			if (canvasTex) DrawCanvasOverlay(dev, win, pass, canvasTex);
-			if (textReady) DrawPendingText(dev, win, pass);
+			if (textReady) DrawPendingText(dev, cmds, win, pass);
 			SDL_EndGPURenderPass(pass);
 		}
 	}

@@ -874,6 +874,7 @@ bool sdlScene::begin(const std::vector<sdlLight*>& lights) {
 	gpuOnlyFrame = true;
 	gpuWinHidden = false;
 	gpuShadersOk = false;
+	preScene2DFlushed = false;
 	if (graphics && graphics->runtime && graphics->runtime->sdlGpu && graphics->runtime->sdlWindow) {
 		if (graphics->runtime->vwaitPending) {
 			graphics->runtime->vwaitPending = false;
@@ -900,29 +901,37 @@ bool sdlScene::begin(const std::vector<sdlLight*>& lights) {
 			gpuFrame.externalDepth = nullptr;
 			gpuFrame.externalDepthW = gpuFrame.externalDepthH = 0;
 		}
-		if (target) {
-			SDL_GPUDevice* gdev = (SDL_GPUDevice*)graphics->runtime->sdlGpu;
-			RECT dirty;
-			bool hasCpu = !target->isOverlayEmpty() && target->getSDLDirtyRect(dirty);
-			bool hasQueued = sdlgpu::HasPendingText();
-			if (hasCpu || hasQueued) {
-				SDL_GPUTexture* overlay = hasCpu ? sdlgpu::GetCanvasOverlayTextureBatched(gdev, target, gpuFrame.cmds, nullptr, false) : nullptr;
-				bool queued = sdlgpu::PrepareBackbufferText(gdev, gpuFrame.cmds);
-				if (sdlgpu::BeginScenePass(gpuFrame, 0, 0, (int)gpuFrame.targetW, (int)gpuFrame.targetH, 0, 0, 0, false, false, false)) {
-					sdlgpu::SetSceneViewport(gpuFrame, 0, 0, (int)gpuFrame.colorW, (int)gpuFrame.colorH);
-					if (overlay) sdlgpu::DrawCanvasOverlayFormat(gdev, sdlgpu::SceneColorFormat(), gpuFrame.pass, overlay);
-					if (queued) sdlgpu::DrawPreparedText(gdev, gpuFrame.pass, sdlgpu::SceneColorFormat());
-					sdlgpu::EndSceneFrame(gpuFrame);
-					target->clearCPUBits(0);
-				}
-			}
-		}
 		SDL_WindowFlags wf = SDL_GetWindowFlags((SDL_Window*)graphics->runtime->sdlWindow);
 		gpuWinHidden = (wf & SDL_WINDOW_MINIMIZED) || (wf & SDL_WINDOW_HIDDEN);
 		gpuShadersOk = SDL_GetGPUShaderFormats((SDL_GPUDevice*)graphics->runtime->sdlGpu) != SDL_GPU_SHADERFORMAT_INVALID;
 	}
 
 	return true;
+}
+
+void sdlScene::flushPreScene2D(bool clearColor) {
+	if (preScene2DFlushed) return;
+	preScene2DFlushed = true;
+	if (!graphics || !graphics->runtime || !graphics->runtime->sdlGpu || !target) return;
+	SDL_GPUDevice* gdev = (SDL_GPUDevice*)graphics->runtime->sdlGpu;
+	RECT dirty;
+	bool hasCpu = !target->isOverlayEmpty() && target->getSDLDirtyRect(dirty);
+	bool hasQueued = sdlgpu::HasPendingText();
+	if (!hasCpu && !hasQueued) return;
+	if (clearColor) {
+		target->clearCPUBits(0);
+		sdlgpu::DiscardBackbufferText();
+		return;
+	}
+	SDL_GPUTexture* overlay = hasCpu ? sdlgpu::GetCanvasOverlayTextureBatched(gdev, target, gpuFrame.cmds, nullptr, false) : nullptr;
+	bool queued = sdlgpu::PrepareBackbufferText(gdev, gpuFrame.cmds);
+	if (sdlgpu::BeginScenePass(gpuFrame, 0, 0, (int)gpuFrame.targetW, (int)gpuFrame.targetH, 0, 0, 0, false, false, false)) {
+		sdlgpu::SetSceneViewport(gpuFrame, 0, 0, (int)gpuFrame.colorW, (int)gpuFrame.colorH);
+		if (overlay) sdlgpu::DrawCanvasOverlayFormat(gdev, sdlgpu::SceneColorFormat(), gpuFrame.pass, overlay);
+		if (queued) sdlgpu::DrawPreparedText(gdev, gpuFrame.cmds, gpuFrame.pass, sdlgpu::SceneColorFormat());
+		sdlgpu::EndSceneFrame(gpuFrame);
+		target->clearCPUBits(0);
+	}
 }
 
 void sdlScene::clear(const float rgb[3], float alpha, float z, bool clear_argb, bool clear_z) {
@@ -934,6 +943,7 @@ void sdlScene::clear(const float rgb[3], float alpha, float z, bool clear_argb, 
 	}
 	if (dir3dDev) dir3dDev->Clear(0, 0, flags, argb, z, 0);
 	if (gpuFrame.ready()) {
+		flushPreScene2D(clear_argb);
 		sdlgpu::BeginScenePass(gpuFrame, (int)viewport.X, (int)viewport.Y,
 			(int)viewport.Width, (int)viewport.Height,
 			rgb[0], rgb[1], rgb[2], clear_argb, clear_z);
@@ -945,6 +955,7 @@ void sdlScene::render(sdlMesh* mesh, int first_vert, int vert_cnt, int first_tri
 	if (gpuFrame.ready() && mesh && !mesh->isSkinned() && mesh->getGpuMirror()) {
 		bool skipGpu = gpuWinHidden || !gpuShadersOk;
 		if (!skipGpu && !gpuTexGenOk()) skipGpu = true;
+		if (!skipGpu) flushPreScene2D(false);
 		if (!skipGpu && !gpuFrame.active()) {
 			if (!sdlgpu::BeginScenePass(gpuFrame, (int)viewport.X, (int)viewport.Y,
 				(int)viewport.Width, (int)viewport.Height, 0, 0, 0, false, false)) skipGpu = true;
@@ -1341,6 +1352,7 @@ void sdlScene::renderSkinned(sdlMesh* mesh, int first_vert, int vert_cnt, int fi
 			}
 			if (!bones) skipGpu = true;
 		}
+		if (!skipGpu) flushPreScene2D(false);
 		if (!skipGpu && !gpuFrame.active()) {
 			if (!sdlgpu::BeginScenePass(gpuFrame, (int)viewport.X, (int)viewport.Y,
 				(int)viewport.Width, (int)viewport.Height, 0, 0, 0, false, false)) skipGpu = true;

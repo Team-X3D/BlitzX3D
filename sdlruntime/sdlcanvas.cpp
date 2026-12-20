@@ -692,6 +692,59 @@ static bool tryGpuSprite(sdlCanvas* self, const RECT& dest_r, sdlCanvas* src, co
     return sdlgpu::QueueSpriteQuad(dev, b.target, tex, smooth, (unsigned)cw, (unsigned)ch, (unsigned)tw, (unsigned)th, &q);
 }
 
+static bool tryGpuEffect(sdlCanvas* self, const RECT& dest_r, sdlCanvas* src, const RECT& src_r, unsigned color_argb, bool blend) {
+    if (!self || !src || self == src) return false;
+    sdlEffect* eff = self->get2DEffect();
+    if (!eff) return false;
+    if (self->isLocked() || src->isLocked()) return false;
+    if (dest_r.right <= dest_r.left || dest_r.bottom <= dest_r.top) return true;
+    if (src_r.right <= src_r.left || src_r.bottom <= src_r.top) return true;
+    sdlGraphics* gfx = self->graphics;
+    if (!gfx || !gfx->runtime || !gfx->runtime->sdlGpu) return false;
+    GpuBack b;
+    if (!gpuDrawTarget(self, b)) return false;
+    SDL_GPUDevice* dev = b.dev;
+    sdlgpu::GpuShader* shader = eff->getGpuShader();
+    if (!shader) return false;
+    SDL_GPUTexture* tex = sdlgpu::GetCanvasTexture(dev, src);
+    if (!tex) return false;
+    int tw = src->getWidth(), th = src->getHeight();
+    if (tw <= 0 || th <= 0) return false;
+
+    D3DXMATRIX world, view, proj;
+    D3DXMatrixIdentity(&world);
+    D3DXMatrixIdentity(&view);
+    memset(&proj, 0, sizeof(proj));
+    proj._11 = 2.0f / (float)b.cw;
+    proj._22 = -2.0f / (float)b.ch;
+    proj._33 = 1.0f;
+    proj._41 = -1.0f;
+    proj._42 = 1.0f;
+    proj._44 = 1.0f;
+    eff->setAutoMatrices(world, view, proj);
+    float col[4] = {
+        ((color_argb >> 16) & 0xFF) / 255.0f,
+        ((color_argb >> 8) & 0xFF) / 255.0f,
+        (color_argb & 0xFF) / 255.0f,
+        ((color_argb >> 24) & 0xFF) / 255.0f
+    };
+    eff->setVector("color", col);
+    sdlgpu::ShaderUniformData uniforms;
+    sdlgpu::CaptureShaderUniforms(shader, uniforms);
+
+    sdlgpu::TextQuad q{};
+    q.destX = (float)dest_r.left;
+    q.destY = (float)dest_r.top;
+    q.destW = (float)(dest_r.right - dest_r.left);
+    q.destH = (float)(dest_r.bottom - dest_r.top);
+    q.srcX = (float)src_r.left;
+    q.srcY = (float)src_r.top;
+    q.srcW = (float)(src_r.right - src_r.left);
+    q.srcH = (float)(src_r.bottom - src_r.top);
+    q.color = color_argb;
+    return sdlgpu::QueueEffectQuad(dev, b.target, shader, uniforms, tex, (unsigned)b.cw, (unsigned)b.ch, &q, (unsigned)tw, (unsigned)th, blend);
+}
+
 void sdlCanvas::rect(int x, int y, int w, int h, bool solid) {
     unsigned argb = format.toARGB(color_surf);
     unsigned alpha = argb >> 24;
@@ -938,6 +991,7 @@ void sdlCanvas::blit(int x, int y, sdlCanvas* src, int src_x, int src_y,
     if (!clip(&dest_r, &src_r)) return;
     if (!::clip(src->clip_rect, &src_r, &dest_r)) return;
 
+    if (tryGpuEffect(this, dest_r, src, src_r, 0xffffffff, true)) return;
     if (solid && tryGpuSprite(this, dest_r, src, src_r, 0xffffffff, false)) return;
     if (!solid && src->hasMask()) {
         unsigned maskRGB = src->format.toARGB(src->mask_surf) & 0x00ffffffu;
@@ -971,6 +1025,7 @@ void sdlCanvas::blitstretch(int x, int y, int w, int h,
 
     if (!::clip(src->clip_rect, &src_r)) return;
 
+    if (tryGpuEffect(this, dest_r, src, src_r, 0xffffffff, true)) return;
     if (tryGpuSprite(this, dest_r, src, src_r, 0xffffffff, true,
         src->hasMask() ? (src->format.toARGB(src->mask_surf) & 0x00ffffffu) : ~0u)) return;
 
@@ -1031,6 +1086,7 @@ void sdlCanvas::blitAlpha(int x, int y, sdlCanvas* src,
     if (!clip(&dest_r, &src_r)) return;
     if (!::clip(src->clip_rect, &src_r, &dest_r)) return;
 
+    if (tryGpuEffect(this, dest_r, src, src_r, color_argb, true)) return;
     if (tryGpuSprite(this, dest_r, src, src_r, color_argb, filter,
         src->hasMask() ? (src->format.toARGB(src->mask_surf) & 0x00ffffffu) : ~0u)) return;
 
