@@ -1,3 +1,7 @@
+#include "../config/config.h"
+
+#ifdef USING_RECAST
+
 #include "std.h"
 #include "bbsys.h"
 #include "bbnav.h"
@@ -957,3 +961,5 @@ void nav_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("%NavFinalize%nav", bbNavFinalize);
 	rtSym("%NavBakeWorld%nav#cellSize=0.3#agentRadius=0.3#agentHeight=1.8#maxSlope=45#stepHeight=0.25%collisionType=-1", bbNavBakeWorld);
 }
+
+#endif

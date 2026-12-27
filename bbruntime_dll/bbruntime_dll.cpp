@@ -8,7 +8,9 @@
 #include <float.h>
 
 #include "../bbruntime/bbruntime.h"
+#ifdef USING_ANGELSCRIPT
 #include "../bbruntime/bbangel.h"
+#endif
 
 #include "../sdlruntime/sdlutf8.h"
 
@@ -213,11 +215,19 @@ void throw_mav() {
 			s = replace_all(s, "_AvailPhys_", to_string(sdl_runtime->getAvailPhys()));
 			s = replace_all(s, "_AvailVirtual_", to_string(sdl_runtime->getAvailVirtual()));
 		}
+#ifdef USING_ANGELSCRIPT
 		s = replace_all(s, "_AS_Stacktrace_", getAngelStackTrace());
+#else
+		s = replace_all(s, "_AS_Stacktrace_", "");
+#endif
 		mav_message = UTF8::convertToAnsi(s);
 	}
 
+#ifdef USING_ANGELSCRIPT
 	if (!angel_is_executing() && bbCallExceptionHandler(mav_message.c_str())) return;
+#else
+	if (bbCallExceptionHandler(mav_message.c_str())) return;
+#endif
 
 	RTEX(mav_message.c_str());
 }

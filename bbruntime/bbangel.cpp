@@ -1,3 +1,7 @@
+#include "../config/config.h"
+
+#ifdef USING_ANGELSCRIPT
+
 #include <angelscript.h>
 #include <scriptbuilder/scriptbuilder.h>
 #include <scriptarray/scriptarray.h>
@@ -1074,3 +1078,5 @@ void angel_link(void (*rtSym)(const char* sym, void* pc))
 	rtSym("%ExecuteFunction%func%retPtr=0", bbExecuteFunction);
 	rtSym("%ExecuteString$code", bbExecuteString);
 }
+
+#endif

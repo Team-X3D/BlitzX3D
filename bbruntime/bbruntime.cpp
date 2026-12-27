@@ -1,7 +1,9 @@
 #include "std.h"
 #include "bbsys.h"
 #include "bbruntime.h"
+#ifdef USING_ANGELSCRIPT
 #include "bbangel.h"
+#endif
 #include "../sdlruntime/sdlutf8.h"
 #include "../MultiLang/MultiLang.h"
 #include "../debugger/debugger.h"
@@ -285,9 +287,11 @@ void sockets_link(void (*rtSym)(const char* sym, void* pc));
 bool net_create();
 bool net_destroy();
 void net_link(void (*rtSym)(const char* sym, void* pc));
+#ifdef USING_RECAST
 bool nav_create();
 bool nav_destroy();
 void nav_link(void (*rtSym)(const char* sym, void* pc));
+#endif
 bool filesystem_create();
 bool filesystem_destroy();
 void filesystem_link(void (*rtSym)(const char* sym, void* pc));
@@ -362,7 +366,9 @@ void bbruntime_link(void (*rtSym)(const char* sym, void* pc)) {
     stream_link(rtSym);
     sockets_link(rtSym);
     net_link(rtSym);
+#ifdef USING_RECAST
     nav_link(rtSym);
+#endif
     filesystem_link(rtSym);
     bank_link(rtSym);
     graphics_link(rtSym);
@@ -370,7 +376,9 @@ void bbruntime_link(void (*rtSym)(const char* sym, void* pc)) {
     audio_link(rtSym);
     blitz3d_link(rtSym);
     userlibs_link(rtSym);
+#ifdef USING_ANGELSCRIPT
     angel_link(rtSym);
+#endif
 }
 
 //start up error
@@ -386,19 +394,25 @@ bool bbruntime_create() {
     INIT(stream);
     INIT(sockets);
     INIT(net);
+#ifdef USING_RECAST
     INIT(nav);
+#endif
     INIT(filesystem);
     INIT(bank);
     INIT(graphics);
     INIT(input);
     INIT(audio);
     INIT(blitz3d);
+#ifdef USING_ANGELSCRIPT
     INIT(angel);
+#endif
     return true;
 }
 
 bool bbruntime_destroy() {
+#ifdef USING_ANGELSCRIPT
     angel_destroy();
+#endif
     userlibs_destroy();
     blitz3d_destroy();
     audio_destroy();
@@ -407,7 +421,9 @@ bool bbruntime_destroy() {
     bank_destroy();
     filesystem_destroy();
     net_destroy();
+#ifdef USING_RECAST
     nav_destroy();
+#endif
     sockets_destroy();
     stream_destroy();
     string_destroy();

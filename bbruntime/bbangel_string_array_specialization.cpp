@@ -1,3 +1,6 @@
+#include "../config/config.h"
+
+#ifdef USING_ANGELSCRIPT
 
 #include <cassert>
 #include <algorithm>
@@ -282,3 +285,5 @@ void registerStringArraySpecialization(asIScriptEngine* engine)
 	r = engine->RegisterObjectMethod("array<string>", "uint get_Length() const property", asMETHOD(string_vector, GetLength), asCALL_THISCALL); assert(r >= 0);
 	r = engine->RegisterObjectMethod("array<string>", "void set_Length(uint) property", asMETHOD(string_vector, SetLength), asCALL_THISCALL); assert(r >= 0);
 }
+
+#endif

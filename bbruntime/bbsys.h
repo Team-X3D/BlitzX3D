@@ -11,7 +11,9 @@ extern sdlRuntime* sdl_runtime;
 extern const char* errorfunc;
 extern const char* errorlog;
 
+#ifdef USING_ANGELSCRIPT
 bool angel_is_executing();
+#endif
 
 void _bbReleaseEnter(const char* func);
 void _bbReleaseLeave();
@@ -26,7 +28,11 @@ const char* bbReleaseFile();
 struct bbEx {
 	const char* err;
 	bbEx(const char* e) : err(e) {
+#ifdef USING_ANGELSCRIPT
 		if (e && !angel_is_executing()) sdl_runtime->debugError(e);
+#else
+		if (e) sdl_runtime->debugError(e);
+#endif
 	}
 };
 
