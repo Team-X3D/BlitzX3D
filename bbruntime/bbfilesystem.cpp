@@ -181,6 +181,7 @@ int	bbFileSize(BBStr* f) {
 	return sdl_filesys->getFileSize(t);
 }
 
+#ifdef USING_LAME_FEATURES
 int	bbFileTime(BBStr* f) {
 	std::string path = *f; delete f;
 	WIN32_FILE_ATTRIBUTE_DATA data;
@@ -190,6 +191,7 @@ int	bbFileTime(BBStr* f) {
 	t.HighPart = data.ftLastWriteTime.dwHighDateTime;
 	return (int)((t.QuadPart - 116444736000000000ULL) / 10000000ULL);
 }
+#endif
 
 BBStr* bbFileExtension(BBStr* f) {
 	std::string t = *f; delete f;
@@ -267,7 +269,9 @@ void filesystem_link(void(*rtSym)(const char*, void*)) {
 	rtSym("DeleteFolder$dir", bbDeleteFolder);
 
 	rtSym("%FileSize$file", bbFileSize);
+#ifdef USING_LAME_FEATURES
 	rtSym("%FileTime$file", bbFileTime);
+#endif
 	rtSym("%FileType$file", bbFileType);
 	rtSym("$FileExtension$file", bbFileExtension);
 	rtSym("CopyFile$file$to", bbCopyFile);

@@ -8,4 +8,5 @@
 
 //#define USING_ANGELSCRIPT
 //#define USING_RECAST
+#define USING_LAME_FEATURES
 #endif

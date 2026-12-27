@@ -154,10 +154,12 @@ void bbCopyStream(bbStream* s, bbStream* d, int buff_size) {
 	delete buff;
 }
 
+#ifdef USING_LAME_FEATURES
 void bbFlushFile(bbStream* s) {
 	debugStream(s, "FlushFile");
 	s->flush();
 }
+#endif
 
 bool stream_create() {
 	return true;
@@ -183,5 +185,7 @@ void stream_link(void(*rtSym)(const char*, void*)) {
 	rtSym("WriteString%stream$string", bbWriteString);
 	rtSym("WriteLine%stream$string", bbWriteLine);
 	rtSym("CopyStream%src_stream%dest_stream%buffer_size=16384", bbCopyStream);
+#ifdef USING_LAME_FEATURES
 	rtSym("FlushFile%stream", bbFlushFile);
+#endif
 }
