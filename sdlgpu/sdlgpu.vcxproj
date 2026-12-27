@@ -52,7 +52,7 @@
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <Optimization>MaxSpeed</Optimization>
-      <PreprocessorDefinitions>WIN32;_HAS_STD_BYTE=0;NDEBUG;PRO;_LIB;_HAS_STD_BYTE=0;_NO_DEBUG_HEAP=1;SDL_STATIC_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;_HAS_STD_BYTE=0;NDEBUG;PRO;_LIB;_NO_DEBUG_HEAP=1;SDL_STATIC_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <CallingConvention>StdCall</CallingConvention>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <AdditionalIncludeDirectories>..\ffmpeg\include;..\freetype\include;$(ProjectDir);$(ProjectDir)..;..\bass\include;$(ProjectDir)..\vendor\SDL3\include;$(ProjectDir)..\tools\spirv-cross\include\spirv_cross;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>

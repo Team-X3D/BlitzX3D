@@ -252,7 +252,6 @@ namespace {
 		string vs;
 		string ps;
 		vector<Edit> removals;
-		bool found = false;
 	};
 
 	void ScanTechniques(const string& src, TechniqueInfo& ti) {
@@ -261,7 +260,6 @@ namespace {
 		while (true) {
 			size_t kw = FindWord(mask, "technique", p);
 			if (kw == string::npos) break;
-			ti.found = true;
 			size_t q = SkipSpace(mask, kw + 9);
 			string name;
 			ReadIdent(mask, q, name);
@@ -509,7 +507,6 @@ namespace {
 
 	struct Signature {
 		string retType;
-		bool found = false;
 		size_t open = 0;
 		size_t close = 0;
 		size_t namePos = 0;
@@ -525,7 +522,6 @@ namespace {
 			if (open >= mask.size() || mask[open] != '(') { p = kw + entry.size(); continue; }
 			size_t close = 0;
 			if (!MatchPair(mask, open, '(', ')', close)) return false;
-			sig.found = true;
 			sig.open = open;
 			sig.close = close;
 			sig.namePos = kw;

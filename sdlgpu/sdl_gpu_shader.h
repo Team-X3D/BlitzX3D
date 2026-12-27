@@ -15,9 +15,7 @@ namespace sdlgpu {
 struct GpuShader;
 
 GpuShader* SDLSHADER_API CreateShaderFromFile(SDL_GPUDevice* dev, const char* path, const char* vsEntry, const char* psEntry, const char* includeDir);
-GpuShader* SDLSHADER_API CreateShaderFromSource(SDL_GPUDevice* dev, const char* source, const char* vsEntry, const char* psEntry, const char* includeDir);
 void SDLSHADER_API ReleaseShader(SDL_GPUDevice* dev, GpuShader* shader);
-void SDLSHADER_API ReleaseAllShaders(SDL_GPUDevice* dev);
 const char* SDLSHADER_API ShaderError();
 
 bool SDLSHADER_API ShaderSetFloat(GpuShader* s, const char* name, float value);

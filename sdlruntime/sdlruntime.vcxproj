@@ -62,7 +62,7 @@
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <FavorSizeOrSpeed>Speed</FavorSizeOrSpeed>
       <StringPooling>true</StringPooling>
-      <PreprocessorDefinitions>WIN32;_HAS_STD_BYTE=0;NDEBUG;PRO;_LIB;_HAS_STD_BYTE=0;_NO_DEBUG_HEAP=1;SDL_STATIC_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;_HAS_STD_BYTE=0;NDEBUG;PRO;_LIB;_NO_DEBUG_HEAP=1;SDL_STATIC_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AssemblerListingLocation>.\Release\</AssemblerListingLocation>
       <PrecompiledHeaderOutputFile>.\Release\sdlruntime.pch</PrecompiledHeaderOutputFile>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -160,7 +160,6 @@
 	<ClCompile Include="sdlmovie.cpp">
 	  <PrecompiledHeader>NotUsing</PrecompiledHeader>
 	  <CallingConvention>Cdecl</CallingConvention>
-	  <PreprocessorDefinitions Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">SDLMOVIE_DEBUG_DUMP_FIRST_FRAME;%(PreprocessorDefinitions)</PreprocessorDefinitions>
 	</ClCompile>
     <ClCompile Include="sdlruntime.cpp">
       <AssemblerOutput Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">AssemblyAndSourceCode</AssemblerOutput>

@@ -80,35 +80,6 @@ static bool UploadTextureRGBAOn(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds, 
 	return true;
 }
 
-static bool UploadTextureRegionRGBAOn(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds, SDL_GPUTexture* tex,
-	unsigned x, unsigned y, unsigned w, unsigned h, const void* px, bool cycle) {
-	if (!dev || !cmds || !tex || !w || !h || !px) return false;
-	Uint32 size = w * h * 4;
-	SDL_GPUTransferBuffer* buf = AcquireUploadTransferBuffer(dev, size);
-	if (!buf) return false;
-	void* dst = SDL_MapGPUTransferBuffer(dev, buf, true);
-	if (!dst) { ReleaseUploadTransferBuffer(dev, buf); return false; }
-	memcpy(dst, px, size);
-	SDL_UnmapGPUTransferBuffer(dev, buf);
-	SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(cmds);
-	if (!pass) { ReleaseUploadTransferBuffer(dev, buf); return false; }
-	SDL_GPUTextureTransferInfo src{};
-	src.transfer_buffer = buf;
-	src.pixels_per_row = w;
-	src.rows_per_layer = h;
-	SDL_GPUTextureRegion dstReg{};
-	dstReg.texture = tex;
-	dstReg.x = x;
-	dstReg.y = y;
-	dstReg.w = w;
-	dstReg.h = h;
-	dstReg.d = 1;
-	SDL_UploadToGPUTexture(pass, &src, &dstReg, cycle);
-	SDL_EndGPUCopyPass(pass);
-	ReleaseUploadTransferBuffer(dev, buf);
-	return true;
-}
-
 static void ConvertCanvasRectToRGBA(const PixelFormat& fmt,
 	const unsigned char* srcBits, int srcPitch,
 	unsigned x0, unsigned y0, unsigned w, unsigned h,
@@ -760,11 +731,6 @@ bool UploadTextureRGBA(SDL_GPUDevice* dev, SDL_GPUTexture* tex, unsigned w, unsi
 		return false;
 	}
 	return SDL_SubmitGPUCommandBuffer(cmds);
-}
-
-void ReleaseTexture(SDL_GPUDevice* dev, SDL_GPUTexture* tex) {
-	if (!dev || !tex) return;
-	SDL_ReleaseGPUTexture(dev, tex);
 }
 
 SDL_GPUTexture* CreateColorTarget(SDL_GPUDevice* dev, unsigned w, unsigned h) {

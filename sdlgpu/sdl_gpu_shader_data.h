@@ -49,7 +49,6 @@ bool SDLSHADERDATA_API CompileShader(const char* source, const char* sourcePath,
 bool SDLSHADERDATA_API SaveShaderAsset(const std::string& stem, const ShaderAsset& asset, std::string& err);
 bool SDLSHADERDATA_API LoadShaderAsset(const std::string& stem, ShaderAsset& out, std::string& err);
 bool SDLSHADERDATA_API ShaderAssetExists(const std::string& stem);
-bool SDLSHADERDATA_API RuntimeCompilerAvailable();
 
 }
 

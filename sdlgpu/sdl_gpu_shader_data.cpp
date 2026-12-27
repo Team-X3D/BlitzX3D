@@ -128,11 +128,6 @@ namespace sdlgpu {
 		}
 	}
 
-	bool SDLSHADERDATA_API RuntimeCompilerAvailable() {
-		std::string err;
-		return EnsureDxc(err);
-	}
-
 	std::string SDLSHADERDATA_API ShaderAssetStem(const std::string& sourcePath) {
 		size_t slash = sourcePath.find_last_of("/\\");
 		size_t dot = sourcePath.find_last_of('.');

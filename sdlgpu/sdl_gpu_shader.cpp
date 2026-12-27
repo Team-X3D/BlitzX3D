@@ -54,12 +54,10 @@ namespace sdlgpu {
 	};
 
 	struct GpuShader {
-		SDL_GPUDevice* dev = nullptr;
 		SDL_GPUShader* vs = nullptr;
 		SDL_GPUShader* ps = nullptr;
 		SDL_GPUShader* builtinVS = nullptr;
 		SDL_GPUShader* builtinVSSkinned = nullptr;
-		bool builtin = true;
 		bool fx = false;
 		std::vector<RuntimeParamBuffer> ubos;
 		std::unordered_map<std::string, std::vector<RuntimeParamRef>> params;
@@ -77,7 +75,6 @@ namespace sdlgpu {
 		SDL_GPUShaderFormat fmt = dxil ? SDL_GPU_SHADERFORMAT_DXIL : SDL_GPU_SHADERFORMAT_SPIRV;
 
 		GpuShader* s = new GpuShader();
-		s->dev = dev;
 
 		const std::vector<unsigned char>& psBytes = dxil ? asset.ps.dxil : asset.ps.spirv;
 		if (psBytes.empty()) {
@@ -127,7 +124,6 @@ namespace sdlgpu {
 				delete s;
 				return nullptr;
 			}
-			s->builtin = false;
 		}
 
 		auto addStage = [&](const ShaderStageAsset& stage) {
@@ -166,12 +162,6 @@ namespace sdlgpu {
 			return nullptr;
 		}
 		return CreateFromAsset(dev, asset, psEntry, vsEntry);
-	}
-
-	GpuShader* SDLSHADER_API CreateShaderFromSource(SDL_GPUDevice* dev, const char* source, const char* vsEntry, const char* psEntry, const char* includeDir) {
-		if (!dev || !source) return nullptr;
-		g_shaderError.clear();
-		return CompileFromSource(dev, source, nullptr, vsEntry, psEntry, includeDir, true);
 	}
 
 	static bool ReadShaderText(const char* path, std::string& out) {
@@ -538,10 +528,6 @@ namespace sdlgpu {
 			if (s->builtinVSSkinned) SDL_ReleaseGPUShader(dev, s->builtinVSSkinned);
 		}
 		delete s;
-	}
-
-	void SDLSHADER_API ReleaseAllShaders(SDL_GPUDevice* dev) {
-		(void)dev;
 	}
 
 }

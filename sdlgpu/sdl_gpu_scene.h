@@ -61,8 +61,6 @@ struct GpuSceneFrame {
 	int colorFormat = 0;
 	int colorSamples = 1;
 	float colorClearR = 0.0f, colorClearG = 0.0f, colorClearB = 0.0f;
-	float createdClearR = 0.0f, createdClearG = 0.0f, createdClearB = 0.0f;
-	bool createdClearValid = false;
 
 	SDL_GPUTexture* depthTarget = nullptr;
 	SDL_GPUTexture* ownedDepth = nullptr;
@@ -75,8 +73,6 @@ struct GpuSceneFrame {
 
 	SDL_GPUTexture* externalDepth = nullptr;
 	unsigned externalDepthW = 0, externalDepthH = 0;
-
-	int vpX = 0, vpY = 0, vpW = 0, vpH = 0;
 
 	bool skipped = false;
 	bool drew3D = false;

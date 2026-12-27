@@ -1130,7 +1130,6 @@ namespace sdlgpu {
 			if (it->dev == dev && it->usage == usage && it->size >= size) {
 				SDL_GPUTransferBuffer* buf = it->buf;
 				g_transferPool.erase(it);
-				g_transferSizes.erase(buf);
 				return buf;
 			}
 		}

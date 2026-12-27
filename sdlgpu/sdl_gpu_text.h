@@ -30,7 +30,6 @@ struct TextQuad {
 bool QueueTextQuads(SDL_GPUDevice* dev, ::sdlCanvas* target, ::sdlCanvas* atlas, bool smooth, unsigned canvasW, unsigned canvasH, const TextQuad* quads, unsigned count);
 bool QueueTextSolid(SDL_GPUDevice* dev, ::sdlCanvas* target, unsigned canvasW, unsigned canvasH, float dx, float dy, float dw, float dh, unsigned color);
 bool QueueRectFilled(SDL_GPUDevice* dev, ::sdlCanvas* target, unsigned canvasW, unsigned canvasH, float x, float y, float w, float h, unsigned color);
-bool QueueRectOutline(SDL_GPUDevice* dev, ::sdlCanvas* target, unsigned canvasW, unsigned canvasH, float x, float y, float w, float h, unsigned color);
 bool QueueSpriteQuad(SDL_GPUDevice* dev, ::sdlCanvas* target, SDL_GPUTexture* tex, bool smooth, unsigned canvasW, unsigned canvasH, unsigned texW, unsigned texH, const TextQuad* quad);
 bool QueueEffectQuad(SDL_GPUDevice* dev, ::sdlCanvas* target, GpuShader* shader, const ShaderUniformData& uniforms, SDL_GPUTexture* tex, unsigned canvasW, unsigned canvasH, const TextQuad* quad, unsigned texW, unsigned texH, bool blend);
 void QueueBackbufferClear(SDL_GPUDevice* dev, unsigned argb);

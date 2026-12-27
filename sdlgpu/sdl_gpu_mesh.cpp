@@ -178,34 +178,6 @@ bool UploadBonesBatched(SDL_GPUDevice* dev, SDL_GPUCommandBuffer* cmds, const fl
 	return true;
 }
 
-bool UploadBones(SDL_GPUDevice* dev, const float* boneData, unsigned boneCount) {
-	GpuLock lock;
-	if (!dev || !boneData || !boneCount) return false;
-	if (boneCount > kMaxBones) boneCount = kMaxBones;
-	if (!EnsureBoneBuffer(dev)) return false;
-	unsigned bytes = boneCount * 3u * 4u * (unsigned)sizeof(float);
-	SDL_GPUTransferBuffer* buf = AcquireUploadTransferBuffer(dev, bytes);
-	if (!buf) return false;
-	void* mapped = SDL_MapGPUTransferBuffer(dev, buf, true);
-	if (!mapped) { ReleaseUploadTransferBuffer(dev, buf); return false; }
-	memcpy(mapped, boneData, bytes);
-	SDL_UnmapGPUTransferBuffer(dev, buf);
-	SDL_GPUCommandBuffer* cmds = SDL_AcquireGPUCommandBuffer(dev);
-	if (!cmds) { ReleaseUploadTransferBuffer(dev, buf); return false; }
-	SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(cmds);
-	SDL_GPUTransferBufferLocation src{};
-	src.transfer_buffer = buf;
-	SDL_GPUBufferRegion region{};
-	region.buffer = EnsureBoneBuffer(dev);
-	region.offset = 0;
-	region.size = bytes;
-	SDL_UploadToGPUBuffer(pass, &src, &region, true);
-	SDL_EndGPUCopyPass(pass);
-	bool ok = SDL_SubmitGPUCommandBuffer(cmds);
-	ReleaseUploadTransferBuffer(dev, buf);
-	return ok;
-}
-
 void ReleaseBones(SDL_GPUDevice* dev) {
 	GpuLock lock;
 	if (g_boneBuf && (!dev || g_boneDev == dev)) {

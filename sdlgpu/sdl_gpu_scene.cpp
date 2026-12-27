@@ -30,7 +30,6 @@ static void ReleaseTargetsLocked(SDL_GPUDevice* dev, GpuSceneFrame& frame) {
 	frame.depthSamples = 1;
 	frame.sampleCount = 1;
 	frame.depthCleared = false;
-	frame.createdClearValid = false;
 }
 
 void ReleaseSceneTargets(SDL_GPUDevice* dev, GpuSceneFrame& frame) {
@@ -109,10 +108,6 @@ static bool EnsureTargets(GpuSceneFrame& frame) {
 		frame.colorH = frame.targetH;
 		frame.colorFormat = colorFmt;
 		frame.colorSamples = frame.msaaColor ? want : 1;
-		frame.createdClearR = frame.colorClearR;
-		frame.createdClearG = frame.colorClearG;
-		frame.createdClearB = frame.colorClearB;
-		frame.createdClearValid = true;
 	}
 	frame.sampleCount = frame.colorSamples;
 	if (frame.externalDepth && frame.externalDepthW == frame.colorW && frame.externalDepthH == frame.colorH) {
@@ -144,7 +139,6 @@ static bool EnsureTargets(GpuSceneFrame& frame) {
 void SetSceneViewport(GpuSceneFrame& frame, int vpX, int vpY, int vpW, int vpH) {
 	if (!frame.pass) return;
 	if (vpW <= 0 || vpH <= 0) return;
-	frame.vpX = vpX; frame.vpY = vpY; frame.vpW = vpW; frame.vpH = vpH;
 	SDL_GPUViewport vp{};
 	vp.x = (float)vpX; vp.y = (float)vpY; vp.w = (float)vpW; vp.h = (float)vpH;
 	vp.min_depth = 0.0f; vp.max_depth = 1.0f;
