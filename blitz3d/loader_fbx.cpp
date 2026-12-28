@@ -1,4 +1,4 @@
-#include "std.h"
+﻿#include "std.h"
 #include "loader_fbx.h"
 #include "meshmodel.h"
 #include "pivot.h"
@@ -9,13 +9,13 @@
 #include "animator.h"
 #include "animation.h"
 
-#include "../gxruntime/gxscene.h"
+#include "../sdlruntime/sdlscene.h"
 #include "../vendor/ufbx/ufbx.h"
 
 #include <algorithm>
 #include <cmath>
 
-extern gxGraphics* gx_graphics;
+extern sdlGraphics* sdl_graphics;
 
 namespace {
 
@@ -124,7 +124,7 @@ namespace {
 
 			b.setColor(Vector(color.x, color.y, color.z));
 			b.setAlpha(alpha);
-			if (alpha < 1) b.setBlend(gxScene::BLEND_ALPHA);
+			if (alpha < 1) b.setBlend(sdlScene::BLEND_ALPHA);
 			if (mat->fbx.specular_exponent.has_value) b.setShininess(mat->fbx.specular_exponent.value_real);
 
 			const ufbx_material_map* map = &mat->fbx.diffuse_color;
@@ -163,7 +163,7 @@ namespace {
 				if (node->mesh && !animonly) obj = new MeshModel();
 				else if (node->camera && !animonly) {
 					Camera* cam = new Camera();
-					cam->setViewport(0, 0, gx_graphics->getWidth(), gx_graphics->getHeight());
+					cam->setViewport(0, 0, sdl_graphics->getWidth(), sdl_graphics->getHeight());
 					cam->setClsColor(Vector(0, 0, 0));
 					cam->setClsMode(true, true);
 					float unit = scene->settings.unit_meters > 0 ? scene->settings.unit_meters : 1.0f;

@@ -73,10 +73,12 @@ int bbBankSize(bbBank* b) {
 	return b->size;
 }
 
+#ifdef USING_LAME_FEATURES
 int bbBankPointer(bbBank* b) {
 	if (!validBank(b, "BankPointer")) return 0;
 	return (int)b->data;
 }
+#endif
 
 void  bbResizeBank(bbBank* b, int size) {
 	if (!validBank(b, "ResizeBank")) return;
@@ -205,7 +207,7 @@ int   bbWriteBytes(bbBank* b, bbStream* s, int offset, int count) {
 int  bbCallDLL(BBStr* dll, BBStr* fun, bbBank* in, bbBank* out) {
 	if (in && !validBank(in, "CallDLL")) { delete dll; delete fun; return 0; }
 	if (out && !validBank(out, "CallDLL")) { delete dll; delete fun; return 0; }
-	int t = gx_runtime->callDll(*dll, *fun,
+	int t = sdl_runtime->callDll(*dll, *fun,
 		in ? in->data : 0, in ? in->size : 0,
 		out ? out->data : 0, out ? out->size : 0);
 	delete dll; delete fun;
@@ -226,7 +228,9 @@ void bank_link(void(*rtSym)(const char*, void*)) {
 	rtSym("%CreateBank%size=0", bbCreateBank);
 	rtSym("FreeBank%bank", bbFreeBank);
 	rtSym("%BankSize%bank", bbBankSize);
+#ifdef USING_LAME_FEATURES
 	rtSym("%BankPointer%bank", bbBankPointer);
+#endif
 	rtSym("ResizeBank%bank%size", bbResizeBank);
 	rtSym("CopyBank%src_bank%src_offset%dest_bank%dest_offset%count", bbCopyBank);
 	rtSym("%PeekByte%bank%offset", bbPeekByte);

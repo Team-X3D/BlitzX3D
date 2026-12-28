@@ -1,7 +1,7 @@
 #include "std.h"
 #include "object.h"
 
-extern gxRuntime* gx_runtime;
+extern sdlRuntime* sdl_runtime;
 
 Object::Object() :
 	order(0), order_set(false), animator(0), last_copy(0),
@@ -63,6 +63,23 @@ void Object::setCollisionBox(const Box& box) {
 void Object::setAnimator(Animator* t) {
 	if(animator) delete animator;
 	animator = t;
+}
+
+Animator* Object::takeAnimator() {
+	Animator* t = animator;
+	animator = 0;
+	return t;
+}
+
+void Object::adopt(Object& o) {
+	anim = o.anim;
+	coll_type = o.coll_type;
+	coll_radii = o.coll_radii;
+	coll_box = o.coll_box;
+	order = o.order;
+	pick_geom = o.pick_geom;
+	obscurer = o.obscurer;
+	mask = o.mask;
 }
 
 void Object::beginUpdate(float e) {
@@ -148,10 +165,10 @@ const Transform& Object::getPrevWorldTform()const {
 	return prev_tform;
 }
 
-gxChannel* Object::emitSound(gxSound* sound) {
+sdlChannel* Object::emitSound(sdlSound* sound) {
 	if(!sound) return 0;
 
-	gxChannel* chan = sound->play3d(&getWorldTform().v.x, &velocity.x);
+	sdlChannel* chan = sound->play3d(&getWorldTform().v.x, &velocity.x);
 	for(int k = 0; k < channels.size(); ++k) {
 		if(chan == channels[k]) return chan;
 		if(!channels[k]) return channels[k] = chan;
@@ -162,7 +179,7 @@ gxChannel* Object::emitSound(gxSound* sound) {
 
 void Object::updateSounds() {
 	for(int k = 0; k < channels.size(); ++k) {
-		if(gxChannel* chan = channels[k]) {
+		if(sdlChannel* chan = channels[k]) {
 			if(chan->isPlaying())	chan->set3d(&getWorldTform().v.x, &velocity.x);
 			else channels[k] = 0;
 		}

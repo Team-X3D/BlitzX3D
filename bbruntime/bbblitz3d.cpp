@@ -1,5 +1,14 @@
 #include "std.h"
 
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <memory>
+#include <mutex>
+#include <thread>
+
+#include <objbase.h>
+
 #include "bbblitz3d.h"
 #include "bbgraphics.h"
 #include "../blitz3d/blitz3d.h"
@@ -23,13 +32,13 @@
 #include "../blitz3d/listener.h"
 #include "../blitz3d/cachedtexture.h"
 #include "../MultiLang/MultiLang.h"
-#include "../gxruntime/gxeffect.h"
-#include "../gxruntime/gxsound.h"
+#include "../sdlruntime/sdleffect.h"
+#include "../sdlruntime/sdlsound.h"
 #include "../blitz3d/scene.h"
 
 //Why is everything static?
-gxScene* gx_scene;
-extern gxFileSystem* gx_filesys;
+sdlScene* sdl_scene;
+extern sdlFileSystem* sdl_filesys;
 
 static int tri_count;
 static World* world;
@@ -93,6 +102,7 @@ static Loader_B3D loader_b3d;
 static Loader_FBX loader_fbx;
 
 static std::map<std::string, Transform> loader_mat_map;
+static std::mutex loader_mat_mutex;
 
 #define VALIDATE_ENTITY_VOID(e, func) \
 if (!debugEntity(e, func)) return;
@@ -101,7 +111,7 @@ if (!debugEntity(e, func)) return;
     if (!debugEntity(e, func)) return ret;
 
 static inline void debug3d(const char* function) {
-	if (!gx_scene) {
+	if (!sdl_scene) {
 		ErrorLog(function, MultiLang::graphics_not_set);
 	}
 }
@@ -118,7 +128,13 @@ static inline void debugBrush(Brush* b, const char* function) {
 	}
 }
 
+static void resolvePendingEntity(Entity* e);
+static void resolveAllPending();
+static void cancelPendingEntity(Entity* e);
+static void cancelAllPending();
+
 static inline bool debugEntity(Entity* e, const char* function) {
+	resolvePendingEntity(e);
 	if (entityIsAlive(e)) return true;
 
 	auto it = entity_map.find(e);
@@ -133,8 +149,11 @@ static inline bool debugEntity(Entity* e, const char* function) {
 
 static inline void debugParent(Entity* e, const char* function) {
 	debug3d(function);
-	if (e && !entityIsAlive(e)) {
-		ErrorLog(function, MultiLang::parent_entity_not_exist);
+	if (e) {
+		resolvePendingEntity(e);
+		if (!entityIsAlive(e)) {
+			ErrorLog(function, MultiLang::parent_entity_not_exist);
+		}
 	}
 }
 
@@ -217,13 +236,161 @@ static Entity* loadEntity(std::string t, int hint) {
 	else if (ext == "fbx") l = &loader_fbx;
 	else return 0;
 
-	const Transform& conv = loader_mat_map[ext];
+	Transform conv;
+	{
+		std::lock_guard<std::mutex> lock(loader_mat_mutex);
+		auto it = loader_mat_map.find(ext);
+		if (it != loader_mat_map.end()) conv = it->second;
+	}
 
 	CachedTexture::setPath(filenamepath(t));
 	Entity* e = l->load(t, conv, hint);
 	CachedTexture::setPath("");
 	return e;
 }
+
+static bool isModelFile(const std::string& file) {
+	std::string t = tolower(file);
+	int n = t.rfind(".");
+	if (n == std::string::npos) return false;
+	std::string ext = t.substr(n + 1);
+	return ext == "x" || ext == "3ds" || ext == "b3d";
+}
+
+struct AsyncModelJob {
+	enum { STATE_QUEUED, STATE_LOADING, STATE_DONE, STATE_FAILED, STATE_CANCELLED };
+
+	std::string file;
+	int hint;
+	std::atomic<int> state;
+	std::mutex mutex;
+	std::condition_variable cv;
+	Entity* result = nullptr;
+
+	AsyncModelJob(const std::string& f, int h) : file(f), hint(h), state(STATE_QUEUED) {}
+
+	void wait() {
+		std::unique_lock<std::mutex> lock(mutex);
+		cv.wait(lock, [this]() {
+			int s = state.load();
+			return s == STATE_DONE || s == STATE_FAILED || s == STATE_CANCELLED;
+		});
+	}
+
+	Entity* takeResult() {
+		std::lock_guard<std::mutex> lock(mutex);
+		Entity* e = result;
+		result = nullptr;
+		return e;
+	}
+
+	// called on main thread, worker deletes its result if it's still parsing
+	void cancel() {
+		Entity* e = nullptr;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if (state.load() == STATE_DONE) {
+				e = result;
+				result = nullptr;
+			}
+			state.store(STATE_CANCELLED);
+		}
+		cv.notify_all();
+		delete e;
+	}
+};
+
+class AsyncModelLoader {
+public:
+	static AsyncModelLoader& instance() {
+		static AsyncModelLoader loader;
+		return loader;
+	}
+
+	std::shared_ptr<AsyncModelJob> load(const std::string& file, int hint) {
+		auto job = std::make_shared<AsyncModelJob>(file, hint);
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			queue.push_back(job);
+		}
+		cv.notify_one();
+		return job;
+	}
+
+	void stop() {
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			shutdown = true;
+		}
+		cv.notify_all();
+		for (auto& t : threads) t.join();
+		threads.clear();
+	}
+
+private:
+	AsyncModelLoader() {
+		unsigned count = std::thread::hardware_concurrency() / 2;
+		if (count < 1) count = 1;
+		if (count > 2) count = 2;
+		for (unsigned n = 0; n < count; ++n) threads.emplace_back(&AsyncModelLoader::worker, this);
+	}
+
+	~AsyncModelLoader() {
+		stop();
+	}
+
+	void worker() {
+		HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
+		for (;;) {
+			std::shared_ptr<AsyncModelJob> job;
+			{
+				std::unique_lock<std::mutex> lock(mutex);
+				cv.wait(lock, [this]() { return shutdown || !queue.empty(); });
+				if (queue.empty()) break;
+				job = queue.front();
+				queue.pop_front();
+			}
+
+			{
+				std::lock_guard<std::mutex> lock(job->mutex);
+				if (job->state.load() == AsyncModelJob::STATE_CANCELLED) continue;
+				job->state.store(AsyncModelJob::STATE_LOADING);
+			}
+
+			Entity::setDeferredLinking(true);
+			Entity* e = nullptr;
+			try {
+				e = loadEntity(job->file, job->hint);
+			}
+			catch (...) {
+				e = nullptr;
+			}
+			Entity::setDeferredLinking(false);
+
+			{
+				std::lock_guard<std::mutex> lock(job->mutex);
+				if (job->state.load() == AsyncModelJob::STATE_CANCELLED) {
+					delete e;
+					e = nullptr;
+				}
+				else {
+					job->result = e;
+					job->state.store(e ? AsyncModelJob::STATE_DONE : AsyncModelJob::STATE_FAILED);
+				}
+			}
+			job->cv.notify_all();
+		}
+
+		if (SUCCEEDED(co)) CoUninitialize();
+	}
+
+	std::deque<std::shared_ptr<AsyncModelJob>> queue;
+	std::vector<std::thread> threads;
+	std::mutex mutex;
+	std::condition_variable cv;
+	bool shutdown = false;
+};
 
 static void collapseMesh(MeshModel* mesh, Entity* e) {
 	while (e->children()) {
@@ -266,6 +433,100 @@ static void nameEntityFromFile(Entity* e, const std::string& file) {
 	}
 }
 
+struct PendingModel {
+	std::shared_ptr<AsyncModelJob> job;
+	Entity* entity;
+	bool collapse;
+	bool animate;
+};
+
+static std::unordered_map<Entity*, PendingModel> pending_models;
+
+static void retargetAnimators(Entity* e, Object* from, Object* to) {
+	if (Object* o = e->getObject()) {
+		if (Animator* anim = o->getAnimator()) anim->retarget(from, to);
+	}
+	for (Entity* child = e->children(); child; child = child->successor()) {
+		retargetAnimators(child, from, to);
+	}
+}
+
+static void resolvePendingEntity(Entity* e) {
+	auto it = pending_models.find(e);
+	if (it == pending_models.end()) return;
+
+	PendingModel pending = std::move(it->second);
+	pending_models.erase(it);
+
+	pending.job->wait();
+	if (pending.job->state.load() == AsyncModelJob::STATE_DONE) {
+		if (Entity* parsed = pending.job->takeResult()) {
+			MeshModel* dst = static_cast<MeshModel*>(pending.entity);
+			if (pending.collapse) {
+				collapseMesh(dst, parsed);
+			}
+			else {
+				MeshModel* src = static_cast<MeshModel*>(parsed);
+				Transform local = src->getLocalTform();
+				Animator* animator = src->getObject()->takeAnimator();
+
+				dst->adopt(*src);
+				dst->getObject()->adopt(*src->getObject());
+				if (animator) {
+					animator->retarget(src, dst);
+					dst->setAnimator(animator);
+				}
+
+				while (Entity* child = src->children()) child->setParent(dst);
+				dst->setLocalTform(local);
+				for (Entity* child = dst->children(); child; child = child->successor()) {
+					insert(child);
+				}
+				retargetAnimators(dst, src, dst);
+				delete src;
+			}
+
+			if (pending.animate) {
+				if (Animator* anim = dst->getObject()->getAnimator()) {
+					anim->animate(1, 0, 0, 0);
+				}
+			}
+		}
+	}
+
+	CachedTexture::flushAll();
+}
+
+static void resolveAllPending() {
+	std::vector<Entity*> pending;
+	pending.reserve(pending_models.size());
+	for (auto& entry : pending_models) pending.push_back(entry.first);
+	for (Entity* e : pending) resolvePendingEntity(e);
+}
+
+static void cancelPendingTree(Entity* e) {
+	auto it = pending_models.find(e);
+	if (it != pending_models.end()) {
+		it->second.job->cancel();
+		pending_models.erase(it);
+	}
+	for (Entity* child = e->children(); child; child = child->successor()) {
+		cancelPendingTree(child);
+	}
+}
+
+static void cancelPendingEntity(Entity* e) {
+	cancelPendingTree(e);
+}
+
+static void cancelAllPending() {
+	std::vector<PendingModel> pending;
+	pending.reserve(pending_models.size());
+	for (auto& entry : pending_models) pending.push_back(std::move(entry.second));
+	pending_models.clear();
+	for (auto& p : pending) p.job->cancel();
+}
+
 static void erase(Entity* e) {
 	for (Entity* p = e->children(); p; p = p->successor()) {
 		erase(p);
@@ -291,31 +552,34 @@ static Entity* findChild(Entity* e, const std::string& t) {
 // GLOBAL WORLD COMMANDS //
 ///////////////////////////
 void bbLoaderMatrix(BBStr* ext, float xx, float xy, float xz, float yx, float yy, float yz, float zx, float zy, float zz) {
-	loader_mat_map.erase(*ext);
-	loader_mat_map[*ext] = Transform(Matrix(Vector(xx, xy, xz), Vector(yx, yy, yz), Vector(zx, zy, zz)));
+	{
+		std::lock_guard<std::mutex> lock(loader_mat_mutex);
+		loader_mat_map.erase(*ext);
+		loader_mat_map[*ext] = Transform(Matrix(Vector(xx, xy, xz), Vector(yx, yy, yz), Vector(zx, zy, zz)));
+	}
 	delete ext;
 }
 
 int bbHWTexUnits() {
 	debug3d("HWTexUnits");
-	return gx_scene->hwTexUnits();
+	return sdl_scene->hwTexUnits();
 }
 
 int bbGfxDriverCaps3D() {
 	debug3d("GfxDriverCaps3D");
-	return gx_scene->gfxDriverCaps3D();
+	return sdl_scene->gfxDriverCaps3D();
 }
 
 void bbHWMultiTex(int enable) {
 	debug3d("HWMultiTex");
-	gx_scene->setHWMultiTex(!!enable);
+	sdl_scene->setHWMultiTex(!!enable);
 }
 
 void bbGpuSkinning(int enable) {
 	debug3d("GpuSkinning");
 	/*
 	MeshModel::setGpuSkinningEnabled(!!enable);
-	if (enable && gx_graphics) gx_graphics->ensureSkinningShader();
+	if (enable && sdl_graphics) sdl_graphics->ensureSkinningShader();
 	*/
 }
 
@@ -326,29 +590,29 @@ void bbMeshInstancing(int enable) {
 
 void bbWBuffer(int enable) {
 	debug3d("WBuffer");
-	gx_scene->setWBuffer(!!enable);
+	sdl_scene->setWBuffer(!!enable);
 }
 
 void bbDither(int enable) {
 	debug3d("Dither");
-	gx_scene->setDither(!!enable);
+	sdl_scene->setDither(!!enable);
 }
 
 void bbAntiAlias(int enable) {
 	debug3d("AntiAlias");
-	if (gx_runtime) gx_runtime->setAntialiasRequest(!!enable);
-	if (gx_scene) gx_scene->setAntialias(!!enable);
+	if (sdl_runtime) sdl_runtime->setAntialiasRequest(!!enable);
+	if (sdl_scene) sdl_scene->setAntialias(!!enable);
 }
 
 void bbWireFrame(int enable) {
 	debug3d("WireFrame");
-	gx_scene->setWireframe(!!enable);
+	sdl_scene->setWireframe(!!enable);
 }
 
 void bbAmbientLight(float r, float g, float b) {
 	debug3d("AmbientLight");
 	Vector t(r * ctof, g * ctof, b * ctof);
-	gx_scene->setAmbient(&(t.x));
+	sdl_scene->setAmbient(&(t.x));
 }
 
 void bbClearCollisions() {
@@ -365,10 +629,11 @@ static int update_ms;
 
 void bbUpdateWorld(float elapsed) {
 	debug3d("UpdateWorld");
+	resolveAllPending();
 #ifdef BETA
-	update_ms = gx_runtime->getMilliSecs();
+	update_ms = sdl_runtime->getMilliSecs();
 	world->update(elapsed);
-	update_ms = gx_runtime->getMilliSecs() - update_ms;
+	update_ms = sdl_runtime->getMilliSecs() - update_ms;
 #else
 	world->update(elapsed);
 	return;
@@ -377,21 +642,23 @@ void bbUpdateWorld(float elapsed) {
 
 void bbCaptureWorld() {
 	debug3d("CaptureWorld");
+	resolveAllPending();
 	world->capture();
 }
 
 void bbRenderWorld(float tween) {
 	debug3d("RenderWorld");
 
+	resolveAllPending();
 	CachedTexture::flushAll();
-	gxSound::flushAll();
+	sdlSound::flushAll();
 
 	//Should we remove this stuff?
 #ifdef BETA
-	int tris = gx_scene->getTrianglesDrawn();
-	int render_ms = gx_runtime->getMilliSecs();
+	int tris = sdl_scene->getTrianglesDrawn();
+	int render_ms = sdl_runtime->getMilliSecs();
 	world->render(tween);
-	render_ms = gx_runtime->getMilliSecs() - render_ms;
+	render_ms = sdl_runtime->getMilliSecs() - render_ms;
 
 	extern int bbKeyHit(int);
 	extern void bbDelay(int);
@@ -408,10 +675,10 @@ void bbRenderWorld(float tween) {
 
 	if (!stats_mode) return;
 
-	tris = gx_scene->getTrianglesDrawn() - tris;
+	tris = sdl_scene->getTrianglesDrawn() - tris;
 
 	static int time;
-	int frame_ms = gx_runtime->getMilliSecs() - time;
+	int frame_ms = sdl_runtime->getMilliSecs() - time;
 	time += frame_ms;
 
 	int fps = frame_ms ? 1000 / frame_ms : 1000;
@@ -427,15 +694,15 @@ void bbRenderWorld(float tween) {
 
 	bbText(0, bbGraphicsHeight() - bbFontHeight(), new BBStr(t), 0, 0);
 #else
-	tri_count = gx_scene->getTrianglesDrawn();
+	tri_count = sdl_scene->getTrianglesDrawn();
 	world->render(tween);
-	tri_count = gx_scene->getTrianglesDrawn() - tri_count;
+	tri_count = sdl_scene->getTrianglesDrawn() - tri_count;
 	return;
 #endif
 }
 
 void bbRenderEntity(Entity* e, Camera* cam, float tween) {
-	if (!gx_scene) {
+	if (!sdl_scene) {
 		ErrorLog("RenderEntity", MultiLang::graphics_not_set);
 		return;
 	}
@@ -448,6 +715,7 @@ void bbRenderEntity(Entity* e, Camera* cam, float tween) {
 		return;
 	}
 
+	resolvePendingEntity(e);
 	extern World* world;
 	if (world) {
 		world->renderEntity(cam, e, tween);
@@ -474,23 +742,23 @@ int bbRunningUnderWine() {
 // MEMORYINFO //
 ////////////////
 int bbMemoryLoad() {
-	return gx_runtime->getMemoryLoad();
+	return sdl_runtime->getMemoryLoad();
 }
 
 int bbTotalPhys() {
-	return gx_runtime->getTotalPhys();
+	return sdl_runtime->getTotalPhys();
 }
 
 int bbAvailPhys() {
-	return gx_runtime->getAvailPhys();
+	return sdl_runtime->getAvailPhys();
 }
 
 int bbTotalVirtual() {
-	return gx_runtime->getTotalVirtual();
+	return sdl_runtime->getTotalVirtual();
 }
 
 int bbAvailVirtual() {
-	return gx_runtime->getAvailVirtual();
+	return sdl_runtime->getAvailVirtual();
 }
 
 //////////////////////
@@ -509,10 +777,12 @@ static std::string applyPathMutator(const std::string& path) {
 	return out;
 }
 
+#ifdef USING_LAME_FEATURES
 void bbSetTextureLoadPathMutator(void* handler) {
 	pathMutator = reinterpret_cast<BBPathMutator>(handler);
 	CachedTexture::setPathMutator(pathMutator ? applyPathMutator : nullptr);
 }
+#endif
 
 Texture* bbLoadTexture(BBStr* file, int flags) {
 	debug3d("LoadTexture");
@@ -552,6 +822,7 @@ void bbFreeTexture(Texture* t) {
 	if (texture_set.erase(t)) delete t;
 }
 
+#ifdef USING_LAME_FEATURES
 int bbGetTexturesCount() {
 	return (int)texture_set.size();
 }
@@ -563,6 +834,7 @@ Texture* bbGetTexture(int id) {
 	}
 	return 0;
 }
+#endif
 
 void bbTextureBlend(Texture* t, int blend) {
 	debugTexture(t, "TextureBlend");
@@ -605,26 +877,26 @@ void bbPositionTexture(Texture* t, float u_pos, float v_pos) {
 }
 
 void bbTextureLodBias(float bias) {
-	gx_scene->textureLodBias = *((DWORD*)&bias);
+	sdl_scene->textureLodBias = *((DWORD*)&bias);
 }
 
 void bbTextureAnisotropic(int level) {
-	gx_scene->textureAnisotropic = level;
+	sdl_scene->textureAnisotropic = level;
 }
 
 void bbBumpNormalize(int enable) {
-	if (gx_scene) gx_scene->setBumpNormalize(enable != 0);
+	if (sdl_scene) sdl_scene->setBumpNormalize(enable != 0);
 }
 
 int bbTextureWidth(Texture* t) {
 	debugTexture(t, "TextureWidth");
-	gxCanvas* c = t->getCanvas(0);
+	sdlCanvas* c = t->getCanvas(0);
 	return c ? c->getWidth() : 0;
 }
 
 int bbTextureHeight(Texture* t) {
 	debugTexture(t, "TextureHeight");
-	gxCanvas* c = t->getCanvas(0);
+	sdlCanvas* c = t->getCanvas(0);
 	return c ? c->getHeight() : 0;
 }
 
@@ -636,23 +908,23 @@ BBStr* bbTextureName(Texture* t) {
 
 void bbSetCubeFace(Texture* t, int face) {
 	debugTexture(t, "SetCubeFace");
-	if (gxCanvas* c = t->getCanvas(0)) {
+	if (sdlCanvas* c = t->getCanvas(0)) {
 		c->setCubeFace(face);
 	}
 }
 
 void bbSetCubeMode(Texture* t, int mode) {
 	debugTexture(t, "SetCubeMode");
-	if (gxCanvas* c = t->getCanvas(0)) {
+	if (sdlCanvas* c = t->getCanvas(0)) {
 		c->setCubeMode(mode);
 	}
 }
 
-gxCanvas* bbTextureBuffer(Texture* t, int frame) {
+sdlCanvas* bbTextureBuffer(Texture* t, int frame) {
 	//v1.04
 	debugTexture(t, "TextureBuffer");
 	if (!t || !texture_set.count(t)) return 0;
-	if (gxCanvas* c = t->getCanvas(frame)) {
+	if (sdlCanvas* c = t->getCanvas(frame)) {
 		if (c->getDepth()) return c;
 	}
 	return 0;
@@ -696,6 +968,7 @@ void  bbFreeBrush(Brush* b) {
 	if (brush_set.erase(b)) delete b;
 }
 
+#ifdef USING_LAME_FEATURES
 int bbGetBrushesCount() {
 	return (int)brush_set.size();
 }
@@ -707,6 +980,7 @@ Brush* bbGetBrush(int id) {
 	}
 	return 0;
 }
+#endif
 
 void  bbBrushColor(Brush* br, float r, float g, float b) {
 	debugBrush(br, "BrushColor");
@@ -723,10 +997,12 @@ void  bbBrushShininess(Brush* b, float n) {
 	b->setShininess(n);
 }
 
+#ifdef USING_LAME_FEATURES
 void bbBrushMaterial(Brush* b, float roughness, float metallic) {
 	debugBrush(b, "BrushMaterial");
 	b->setMaterial(roughness, metallic);
 }
+#endif
 
 void  bbBrushTexture(Brush* b, Texture* t, int frame, int index) {
 	debugBrush(b, "BrushTexture");
@@ -741,6 +1017,7 @@ Texture* bbGetBrushTexture(Brush* b, int index) {
 	return tex;
 }
 
+#ifdef USING_LAME_FEATURES
 Texture* bbGetEntityTexture(Model* m, int index) {
 	debugModel(m, "GetEntityTexture");
 	Texture* tex = new Texture(m->getBrush().getTexture(index));
@@ -748,19 +1025,22 @@ Texture* bbGetEntityTexture(Model* m, int index) {
 	return tex;
 }
 
-gxCanvas* bbGetEntityTextureBuffer(Model* m, int tid, int bid) {
+sdlCanvas* bbGetEntityTextureBuffer(Model* m, int tid, int bid) {
 	return bbTextureBuffer(bbGetEntityTexture(m, tid), bid);
 }
+#endif
 
 void  bbBrushBlend(Brush* b, int blend) {
 	debugBrush(b, "BrushBlend");
 	b->setBlend(blend);
 }
 
+#ifdef USING_LAME_FEATURES
 int bbGetBrushBlend(Brush* b) {
 	debugBrush(b, "GetBrushBlend");
 	return b->getBlend();
 }
+#endif
 
 void  bbBrushFX(Brush* b, int fx) {
 	debugBrush(b, "BrushFX");
@@ -776,32 +1056,39 @@ Entity* bbCreateMesh(Entity* p) {
 	return insertEntity(m, p);
 }
 
+static bool modelFileExists(const std::string& file) {
+	if (!isModelFile(file)) return false;
+	DWORD attrs = GetFileAttributesA(file.c_str());
+	return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
+}
+
 Entity* bbLoadMesh(BBStr* f, Entity* p) {
 	debugParent(p, "LoadMesh");
 	std::string file = *f;
-	Entity* e = loadEntity(file.c_str(), MeshLoader::HINT_COLLAPSE);
 	delete f;
 
-	if (!e) return 0;
+	if (!modelFileExists(file)) return 0;
+
 	MeshModel* m = new MeshModel();
-	collapseMesh(m, e);
 	Entity* r = insertEntity(m, p);
 	nameEntityFromFile(r, file);
+	pending_models[r] = { AsyncModelLoader::instance().load(file, MeshLoader::HINT_COLLAPSE), r, true, false };
+	CachedTexture::flushAll();
 	return r;
 }
 
 Entity* bbLoadAnimMesh(BBStr* f, Entity* p) {
 	debugParent(p, "LoadAnimMesh");
 	std::string file = *f;
-	Entity* e = loadEntity(file.c_str(), 0);
 	delete f;
 
-	if (!e) return 0;
-	if (Animator* anim = e->getObject()->getAnimator()) {
-		anim->animate(1, 0, 0, 0);
-	}
-	Entity* r = insertEntity(e, p);
+	if (!modelFileExists(file)) return 0;
+
+	MeshModel* m = new MeshModel();
+	Entity* r = insertEntity(m, p);
 	nameEntityFromFile(r, file);
+	pending_models[r] = { AsyncModelLoader::instance().load(file, 0), r, false, true };
+	CachedTexture::flushAll();
 	return r;
 }
 
@@ -951,6 +1238,7 @@ void bbMeshCullBox(MeshModel* m, float x, float y, float z, float width, float h
 	m->setCullBox(Box(Vector(x, y, z), Vector(x + width, y + height, z + depth)));
 }
 
+#ifdef USING_LAME_FEATURES
 void bbGetMeshBox(MeshModel* m, float* x, float* y, float* z, float* width, float* height, float* depth) {
 	debugMesh(m, "GetMeshBox");
 	Box box = m->getWorldBounds();
@@ -961,28 +1249,26 @@ void bbGetMeshBox(MeshModel* m, float* x, float* y, float* z, float* width, floa
 	if (height) *height = box.b.y - box.a.y;
 	if (depth) *depth = box.b.z - box.a.z;
 }
+#endif
 
 //EFFECTS
 
-gxEffect* bbLoadEffect(BBStr* filename) {
+sdlEffect* bbLoadEffect(BBStr* filename) {
 	debug3d("LoadEffect");
 	std::string f = *filename;
 	delete filename;
-	gxEffect* e = gx_graphics->createEffect(f);
-	if (!e) {
-		// error..........
-		return nullptr;
-	}
+	sdlEffect* e = sdl_graphics->createEffect(f);
+	if (!e) return nullptr;
 	return e;
 }
 
-void bbFreeEffect(gxEffect* effect) {
+void bbFreeEffect(sdlEffect* effect) {
 	if (!effect) return;
-	if (gx_graphics->verifyEffect(effect))
-		gx_graphics->freeEffect(effect);
+	if (sdl_graphics->verifyEffect(effect))
+		sdl_graphics->freeEffect(effect);
 }
 
-void bbSetEntityEffect(Entity* e, gxEffect* effect) {
+void bbSetEntityEffect(Entity* e, sdlEffect* effect) {
 	debugEntity(e, "SetEntityEffect");
 	if (Model* m = e->getModel()) {
 		m->setEffect(effect);
@@ -992,41 +1278,41 @@ void bbSetEntityEffect(Entity* e, gxEffect* effect) {
 	}
 }
 
-void bbSetBrushEffect(Brush* b, gxEffect* effect) {
+void bbSetBrushEffect(Brush* b, sdlEffect* effect) {
 	debugBrush(b, "SetBrushEffect");
 	b->setEffect(effect);
 }
 
-void bbSetEffectFloat(gxEffect* effect, BBStr* name, float value) {
+void bbSetEffectFloat(sdlEffect* effect, BBStr* name, float value) {
 	if (!effect || !name) return;
-	if (!gx_graphics->verifyEffect(effect)) { delete name; return; }
+	if (!sdl_graphics->verifyEffect(effect)) { delete name; return; }
 	effect->setFloat(*name, value);
 	delete name;
 }
 
-void bbEffectBool(gxEffect* effect, BBStr* name, int value) {
+void bbEffectBool(sdlEffect* effect, BBStr* name, int value) {
 	bbSetEffectFloat(effect, name, value ? 1.0f : 0.0f);
 }
 
-void bbEffectInt(gxEffect* effect, BBStr* name, int value) {
+void bbEffectInt(sdlEffect* effect, BBStr* name, int value) {
 	bbSetEffectFloat(effect, name, (float)value);
 }
 
-void bbSetEffectVector(gxEffect* effect, BBStr* name, float x, float y, float z, float w) {
+void bbSetEffectVector(sdlEffect* effect, BBStr* name, float x, float y, float z, float w) {
 	if (!effect || !name) return;
-	if (!gx_graphics->verifyEffect(effect)) { delete name; return; }
+	if (!sdl_graphics->verifyEffect(effect)) { delete name; return; }
 	float vec[4] = { x, y, z, w };
 	effect->setVector(*name, vec);
 	delete name;
 }
 
-void bbSetEffectMatrix(gxEffect* effect, BBStr* name,
+void bbSetEffectMatrix(sdlEffect* effect, BBStr* name,
 	float m11, float m12, float m13, float m14,
 	float m21, float m22, float m23, float m24,
 	float m31, float m32, float m33, float m34,
 	float m41, float m42, float m43, float m44) {
 	if (!effect || !name) return;
-	if (!gx_graphics->verifyEffect(effect)) { delete name; return; }
+	if (!sdl_graphics->verifyEffect(effect)) { delete name; return; }
 	D3DXMATRIX mat = {
 		m11, m12, m13, m14,
 		m21, m22, m23, m24,
@@ -1037,13 +1323,12 @@ void bbSetEffectMatrix(gxEffect* effect, BBStr* name,
 	delete name;
 }
 
-void bbSetEffectTexture(gxEffect* effect, BBStr* name, Texture* tex) {
+void bbSetEffectTexture(sdlEffect* effect, BBStr* name, Texture* tex) {
 	if (!effect || !tex) return;
-	if (!gx_graphics->verifyEffect(effect)) { delete name; return; }
-	gxCanvas* c = tex->getCanvas(0);
+	if (!sdl_graphics->verifyEffect(effect)) { delete name; return; }
+	sdlCanvas* c = tex->getCanvas(0);
 	if (c) {
-		IDirect3DBaseTexture9* d3dtex = c->getTexSurface();
-		effect->setTexture(*name, d3dtex);
+		effect->setTextureCanvas(*name, c);
 	}
 	delete name;
 }
@@ -1247,7 +1532,7 @@ int  bbTriangleVertex(Surface* s, int n, int v) {
 Entity* bbCreateCamera(Entity* p) {
 	debugParent(p, "CreateCamera");
 	int x, y, w, h;
-	gx_canvas->getViewport(&x, &y, &w, &h);
+	sdl_canvas->getViewport(&x, &y, &w, &h);
 	Camera* c = new Camera();
 	c->setViewport(x, y, w, h);
 	c->setClsColor(Vector(0, 0, 0));
@@ -1325,6 +1610,7 @@ void  bbCameraFogMode(Camera* c, int mode) {
 	c->setFogMode(mode);
 }
 
+#ifdef USING_LAME_FEATURES
 void bbCameraCullMode(Camera* c, int mode) {
 	debugCamera(c, "CameraCullMode");
 	c->setCullMode(mode);
@@ -1354,13 +1640,14 @@ Matrix* bbCameraMatrix(Camera* c, int typ, float tween) {
 
 void bbSetScissorRect(int enable, int x, int y, int width, int height) {
 	debug3d("SetScissorRect");
-	gx_scene->setScissorRect(enable != 0, x, y, width, height);
+	sdl_scene->setScissorRect(enable != 0, x, y, width, height);
 }
 
 void bbSetTextureDivisor(int div) {
 	debug3d("SetTextureDivisor");
-	gx_scene->setTextureDivisor(div);
+	sdl_scene->setTextureDivisor(div);
 }
+#endif
 
 int  bbCameraProject(Camera* c, float x, float y, float z) {
 	debugCamera(c, "CameraProject");
@@ -1534,10 +1821,12 @@ void  bbLightRange(Light* light, float range) {
 	light->setRange(range);
 }
 
+#ifdef USING_LAME_FEATURES
 float bbGetLightRange(Light* light) {
 	debugLight(light, "GetLightRange");
 	return light->getGxLight()->d3d_light.Range;
 }
+#endif
 
 void  bbLightConeAngles(Light* light, float inner, float outer) {
 	debugLight(light, "LightConeAngles");
@@ -1565,7 +1854,7 @@ Entity* bbCreatePivot(Entity* p) {
 Entity* bbCreateSprite(Entity* p) {
 	debugParent(p, "CreateSprite");
 	Sprite* s = new Sprite();
-	s->setFX(gxScene::FX_FULLBRIGHT);
+	s->setFX(sdlScene::FX_FULLBRIGHT);
 	return insertEntity(s, p);
 }
 
@@ -1576,11 +1865,11 @@ Entity* bbLoadSprite(BBStr* file, int flags, Entity* p) {
 	if (!t.getCanvas(0)) return 0;
 	Sprite* s = new Sprite();
 	s->setTexture(0, t, 0);
-	s->setFX(gxScene::FX_FULLBRIGHT);
+	s->setFX(sdlScene::FX_FULLBRIGHT);
 
-	if (flags & gxCanvas::CANVAS_TEX_MASK) s->setBlend(gxScene::BLEND_REPLACE);
-	else if (flags & gxCanvas::CANVAS_TEX_ALPHA) s->setBlend(gxScene::BLEND_ALPHA);
-	else s->setBlend(gxScene::BLEND_ADD);
+	if (flags & sdlCanvas::CANVAS_TEX_MASK) s->setBlend(sdlScene::BLEND_REPLACE);
+	else if (flags & sdlCanvas::CANVAS_TEX_ALPHA) s->setBlend(sdlScene::BLEND_ALPHA);
+	else s->setBlend(sdlScene::BLEND_ADD);
 
 	return insertEntity(s, p);
 }
@@ -1645,7 +1934,7 @@ Entity* bbCreateDecal(Texture* tex, Entity* p) {
 	if (tex) debugTexture(tex, "CreateDecal");
 	MeshModel* m = new MeshModel();
 	if (tex) m->setTexture(0, *tex, 0);
-	m->setBlend(gxScene::BLEND_ALPHA);
+	m->setBlend(sdlScene::BLEND_ALPHA);
 	return insertEntity(m, p);
 }
 
@@ -1745,22 +2034,23 @@ static Vector terrainVector(Terrain* t, float x, float y, float z) {
 
 Entity* bbCreateTerrain(int n, Entity* p) {
 	debugParent(p, "CreateTerrain");
+	if (n < 1 || n > 4096) { ErrorLog("CreateTerrain", MultiLang::illegal_terrain_size); return 0; }
 	int shift = 0;
 	while ((1 << shift) < n) ++shift;
-	if ((1 << shift) != n) ErrorLog("CreateTerrain", MultiLang::illegal_terrain_size);
+	if ((1 << shift) != n) { ErrorLog("CreateTerrain", MultiLang::illegal_terrain_size); return 0; }
 	Terrain* t = new Terrain(shift);
 	return insertEntity(t, p);
 }
 
 Entity* bbLoadTerrain(BBStr* file, Entity* p) {
 	debugParent(p, "LoadTerrain");
-	gxCanvas* c = gx_graphics->loadCanvas(*file, gxCanvas::CANVAS_HIGHCOLOR);
-	if (!c) ErrorLog("LoadTerrain", MultiLang::unable_load_heightmap);
+	sdlCanvas* c = sdl_graphics->loadCanvas(*file, sdlCanvas::CANVAS_HIGHCOLOR);
+	if (!c) { ErrorLog("LoadTerrain", MultiLang::unable_load_heightmap); return 0; }
 	int w = c->getWidth(), h = c->getHeight();
-	if (w != h) ErrorLog("LoadTerrain", MultiLang::terrain_must_be_square);
+	if (w != h) { sdl_graphics->freeCanvas(c); ErrorLog("LoadTerrain", MultiLang::terrain_must_be_square); return 0; }
 	int shift = 0;
 	while ((1 << shift) < w) ++shift;
-	if ((1 << shift) != w) ErrorLog("LoadTerrain", MultiLang::illegal_terrain_size);
+	if ((1 << shift) != w || shift > 12) { sdl_graphics->freeCanvas(c); ErrorLog("LoadTerrain", MultiLang::illegal_terrain_size); return 0; }
 	Terrain* t = new Terrain(shift);
 	c->lock();
 	for (int y = 0; y < h; ++y) {
@@ -1772,7 +2062,7 @@ Entity* bbLoadTerrain(BBStr* file, Entity* p) {
 		}
 	}
 	c->unlock();
-	gx_graphics->freeCanvas(c);
+	sdl_graphics->freeCanvas(c);
 	return insertEntity(t, p);
 }
 
@@ -1826,7 +2116,7 @@ Entity* bbCreateListener(Entity* p, float roll, float dopp, float dist) {
 	return insertEntity(listener, p);
 }
 
-gxChannel* bbEmitSound(gxSound* sound, Object* o) {
+sdlChannel* bbEmitSound(sdlSound* sound, Object* o) {
 	debugObject(o, "CreateListener");
 	if (!listener) ErrorLog("CreateListener", MultiLang::no_listener_created);
 	return o->emitSound(sound);
@@ -1845,6 +2135,7 @@ Entity* bbCopyEntity(Entity* e, Entity* p) {
 
 void  bbFreeEntity(Entity* e) {
 	if (!e) return;
+	cancelPendingEntity(e);
 	debugEntity(e, "FreeEntity");
 	erase(e);
 	delete e;
@@ -1918,6 +2209,7 @@ Entity* bbFindChild(Entity* e, BBStr* t) {
 	return e;
 }
 
+#ifdef USING_LAME_FEATURES
 Entity* bbFindMesh(BBStr* file) {
 	std::string f = *file;
 	delete file;
@@ -1931,6 +2223,7 @@ Entity* bbFindMesh(BBStr* file) {
 	}
 	return 0;
 }
+#endif
 
 ////////////////////////
 // ANIMATION COMMANDS //
@@ -2084,10 +2377,12 @@ void  bbEntityShininess(Model* m, float shininess) {
 	m->setShininess(shininess);
 }
 
+#ifdef USING_LAME_FEATURES
 void bbEntityMaterial(Model* m, float roughness, float metallic) {
 	debugModel(m, "EntityMaterial");
 	m->setMaterial(roughness, metallic);
 }
+#endif
 
 void  bbEntityTexture(Model* m, Texture* t, int frame, int index) {
 	debugModel(m, "EntityTexture");
@@ -2111,6 +2406,7 @@ int bbEntityInstancing(Model* m, int enable) {
 	return m->supportsInstancing() ? 1 : 0;
 }
 
+#ifdef USING_LAME_FEATURES
 int bbEntityColorR(Model* m) {
 	debugModel(m, "EntityColorR");
 	return (int)(m->getBrush().getColor().x * 255.0f);
@@ -2135,6 +2431,7 @@ int bbGetEntityBlend(Model* m) {
 	debugModel(m, "GetEntityBlend");
 	return m->getBrush().getBlend();
 }
+#endif
 
 void  bbEntityAutoFade(Model* m, float nr, float fr) {
 	debugModel(m, "EntityAutoFade");
@@ -2315,6 +2612,7 @@ int  bbGetEntityType(Object* o) {
 	return o->getCollisionType();
 }
 
+#ifdef USING_LAME_FEATURES
 void bbMaskEntity(Object* o, int mask) {
 	debugObject(o, "MaskEntity");
 	o->setMask(mask);
@@ -2324,6 +2622,7 @@ int bbEntityMask(Object* o) {
 	debugObject(o, "EntityMask");
 	return o->getMask();
 }
+#endif
 
 void  bbEntityRadius(Object* o, float x_radius, float y_radius) {
 	debugObject(o, "EntityRadius");
@@ -2338,6 +2637,7 @@ void  bbEntityBox(Object* o, float x, float y, float z, float w, float h, float 
 	o->setCollisionBox(b);
 }
 
+#ifdef USING_LAME_FEATURES
 void bbGetEntityBox(Object* o, float* x, float* y, float* z, float* width, float* height, float* depth) {
 	debugObject(o, "GetEntityBox");
 	const Box& b = o->getCollisionBox();
@@ -2354,6 +2654,7 @@ void bbGetEntityPickMode(Object* o, int* pickGeometry, int* obscurer) {
 	if (pickGeometry) *pickGeometry = o->getPickGeometry();
 	if (obscurer) *obscurer = o->getObscurer() ? 1 : 0;
 }
+#endif
 
 Object* bbEntityCollided(Object* o, int type) {
 	debugObject(o, "EntityCollided");
@@ -2535,11 +2836,13 @@ BBStr* bbEntityName(Entity* e) {
 	return new BBStr(e->getName());
 }
 
+#ifdef USING_LAME_FEATURES
 BBStr* bbEntityFilename(Entity* e) {
 	debugEntity(e, "EntityFilename");
 	auto it = entity_map.find(e);
 	return new BBStr(it != entity_map.end() ? it->second.filename : "");
 }
+#endif
 
 BBStr* bbEntityClass(Entity* e) {
 	debugEntity(e, "EntityClass");
@@ -2560,13 +2863,15 @@ BBStr* bbEntityClass(Entity* e) {
 
 void  bbClearWorld(int e, int b, int t, int fx) {
 	if (e) {
+		cancelAllPending();
 		Entity* next;
 		int current = g_sceneManager.currentSceneId;
 		for (Entity* ent = Entity::orphans(); ent; ent = next) {
 			next = ent->successor();
 			if (ent->pinned()) continue;
 			if (current == 0 || ent->getScene() == current) {
-				bbFreeEntity(ent);
+				if (entity_map.find(ent) != entity_map.end()) bbFreeEntity(ent);
+				else delete ent;
 			}
 		}
 	}
@@ -2585,7 +2890,7 @@ void  bbClearWorld(int e, int b, int t, int fx) {
 		}
 	}
 	if (fx) {
-		gx_graphics->clearEffects();
+		sdl_graphics->clearEffects();
 	}
 }
 
@@ -2619,10 +2924,10 @@ void bbUnpinBrush(Brush* b) {
 	b->setPinned(false);
 }
 
-extern int active_texs;
+extern std::atomic<int> active_texs;
 
 int  bbActiveTextures() {
-	return active_texs;
+	return active_texs.load();
 }
 
 // ----- SCENES -----
@@ -2659,9 +2964,9 @@ int bbSceneExists(int id) {
 
 void blitz3d_open() {
 	// MessageBoxA(NULL, "blitz3d_open: entered", "Debug", MB_OK);
-	gx_scene = gx_graphics->createScene(0);
+	sdl_scene = sdl_graphics->createScene(0);
 	// MessageBoxA(NULL, "blitz3d_open: after createScene", "Debug", MB_OK);
-	if (!gx_scene) RTEX(MultiLang::unable_create_gxscene_instance);
+	if (!sdl_scene) RTEX(MultiLang::unable_create_gxscene_instance);
 	// MessageBoxA(NULL, "blitz3d_open: scene valid", "Debug", MB_OK);
 	world = new World();
 	// MessageBoxA(NULL, "blitz3d_open: after new World", "Debug", MB_OK);
@@ -2669,36 +2974,43 @@ void blitz3d_open() {
 	picked.collision = Collision();
 	picked.with = 0; picked.coords = Vector();
 	Texture::clearFilters();
-	Texture::addFilter("", gxCanvas::CANVAS_TEX_RGB | gxCanvas::CANVAS_TEX_MIPMAP);
-	loader_mat_map.clear();
-	loader_mat_map["x"] = Transform();
-	loader_mat_map["3ds"] = Transform(Matrix(Vector(1, 0, 0), Vector(0, 0, 1), Vector(0, 1, 0)));
-	loader_mat_map["fbx"] = Transform();
+	Texture::addFilter("", sdlCanvas::CANVAS_TEX_RGB | sdlCanvas::CANVAS_TEX_MIPMAP);
+	{
+		std::lock_guard<std::mutex> lock(loader_mat_mutex);
+		loader_mat_map.clear();
+		loader_mat_map["x"] = Transform();
+		loader_mat_map["3ds"] = Transform(Matrix(Vector(1, 0, 0), Vector(0, 0, 1), Vector(0, 1, 0)));
+		loader_mat_map["fbx"] = Transform();
+	}
 	listener = 0;
 	stats_mode = false;
 }
 
 void blitz3d_close() {
-	if (!gx_scene) return;
-	gxScene* scene = gx_scene;
+	if (!sdl_scene) return;
+	sdlScene* scene = sdl_scene;
 	bbClearWorld(1, 1, 1, 1);
 	Texture::clearFilters();
-	loader_mat_map.clear();
+	{
+		std::lock_guard<std::mutex> lock(loader_mat_mutex);
+		loader_mat_map.clear();
+	}
 	delete world;
-	gx_scene = 0;
-	if (gx_graphics) gx_graphics->freeScene(scene);
+	sdl_scene = 0;
+	if (sdl_graphics) sdl_graphics->freeScene(scene);
 	MeshModel::setGpuSkinningEnabled(false);
 }
 
 bool blitz3d_create() {
 	tri_count = 0;
-	gx_scene = 0; world = 0;
+	sdl_scene = 0; world = 0;
 	Model::setInstancingEnabled(false);
 	return true;
 }
 
 bool blitz3d_destroy() {
 	blitz3d_close();
+	AsyncModelLoader::instance().stop();
 	return true;
 }
 
@@ -2729,17 +3041,23 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("RenderEntity%entity%camera#tween=1", bbRenderEntity);
 	rtSym("%ActiveTextures", bbActiveTextures);
 	rtSym("%TrisRendered", bbTrisRendered);
+#ifdef USING_LAME_FEATURES
 	rtSym("ScissorRect%enable%x=0%y=0%width=0%height=0", bbSetScissorRect);
 	rtSym("TextureDivisor%div", bbSetTextureDivisor);
+#endif
 	rtSym("#Stats3D%type", bbStats3D);
 
 	rtSym("%CreateTexture%width%height%flags=0%frames=1", bbCreateTexture);
 	rtSym("%LoadTexture$file%flags=1", bbLoadTexture);
+#ifdef USING_LAME_FEATURES
 	rtSym("SetTextureLoadPathMutator%handler", bbSetTextureLoadPathMutator);
+#endif
 	rtSym("%LoadAnimTexture$file%flags%width%height%first%count", bbLoadAnimTexture);
 	rtSym("FreeTexture%texture", bbFreeTexture);
+#ifdef USING_LAME_FEATURES
 	rtSym("%GetTexture%id", bbGetTexture);
 	rtSym("%GetTexturesCount", bbGetTexturesCount);
+#endif
 	rtSym("TextureBlend%texture%blend", bbTextureBlend);
 	rtSym("TextureCoords%texture%coords", bbTextureCoords);
 	rtSym("TextureBumpEnvMat%texture%x%y#envmat", bbTextureBumpEnvMat);
@@ -2756,6 +3074,15 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("SetEffectVector%effect$name#x#y#z#w", bbSetEffectVector);
 	rtSym("SetEffectMatrix%effect$name#m11#m12#m13#m14#m21#m22#m23#m24#m31#m32#m33#m34#m41#m42#m43#m44", bbSetEffectMatrix);
 	rtSym("SetEffectTexture%effect$name%texture", bbSetEffectTexture);
+
+	rtSym("%LoadShader$filename", bbLoadEffect);
+	rtSym("FreeShader%shader", bbFreeEffect);
+	rtSym("SetEntityShader%entity%shader", bbSetEntityEffect);
+	rtSym("SetBrushShader%brush%shader", bbSetBrushEffect);
+	rtSym("SetShaderFloat%shader$name#value", bbSetEffectFloat);
+	rtSym("SetShaderVector%shader$name#x#y#z#w", bbSetEffectVector);
+	rtSym("SetShaderMatrix%shader$name#m11#m12#m13#m14#m21#m22#m23#m24#m31#m32#m33#m34#m41#m42#m43#m44", bbSetEffectMatrix);
+	rtSym("SetShaderTexture%shader$name%texture", bbSetEffectTexture);
 
 	rtSym("ScaleTexture%texture#u_scale#v_scale", bbScaleTexture);
 	rtSym("RotateTexture%texture#angle", bbRotateTexture);
@@ -2776,18 +3103,26 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("%CreateBrush#red=255#green=255#blue=255", bbCreateBrush);
 	rtSym("%LoadBrush$file%texture_flags=1#u_scale=1#v_scale=1", bbLoadBrush);
 	rtSym("FreeBrush%brush", bbFreeBrush);
+#ifdef USING_LAME_FEATURES
 	rtSym("%GetBrush%id", bbGetBrush);
 	rtSym("%GetBrushesCount", bbGetBrushesCount);
+#endif
 	rtSym("BrushColor%brush#red#green#blue", bbBrushColor);
 	rtSym("BrushAlpha%brush#alpha", bbBrushAlpha);
 	rtSym("BrushShininess%brush#shininess", bbBrushShininess);
+#ifdef USING_LAME_FEATURES
 	rtSym("BrushMaterial%brush#roughness#metallic", bbBrushMaterial);
+#endif
 	rtSym("BrushTexture%brush%texture%frame=0%index=0", bbBrushTexture);
 	rtSym("%GetBrushTexture%brush%index=0", bbGetBrushTexture);
+#ifdef USING_LAME_FEATURES
 	rtSym("%GetEntityTexture%entity%index", bbGetEntityTexture);
 	rtSym("%GetEntityTextureBuffer%entity%index%frame=0", bbGetEntityTextureBuffer);
+#endif
 	rtSym("BrushBlend%brush%blend", bbBrushBlend);
+#ifdef USING_LAME_FEATURES
 	rtSym("%GetBrushBlend%brush", bbGetBrushBlend);
+#endif
 	rtSym("BrushFX%brush%fx", bbBrushFX);
 
 	rtSym("%LoadMesh$file%parent=0", bbLoadMesh);
@@ -2816,7 +3151,9 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("%CountSurfaces%mesh", bbCountSurfaces);
 	rtSym("%GetSurface%mesh%surface_index", bbGetSurface);
 	rtSym("MeshCullBox%mesh#x#y#z#width#height#depth", bbMeshCullBox);
+#ifdef USING_LAME_FEATURES
 	rtSym("GetMeshBox%mesh%x%y%z%width%height%depth", bbGetMeshBox);
+#endif
 
 	rtSym("%CreateSurface%mesh%brush=0", bbCreateSurface);
 	rtSym("%GetSurfaceBrush%surface", bbGetSurfaceBrush);
@@ -2864,11 +3201,13 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("#GetCameraFogRangeFar%camera", bbGetCameraFogRangeFar);
 	rtSym("CameraFogDensity%camera#density", bbCameraFogDensity);
 	rtSym("CameraFogMode%camera%mode", bbCameraFogMode);
+#ifdef USING_LAME_FEATURES
 	rtSym("CameraCullMode%camera%mode", bbCameraCullMode);
 	rtSym("CameraDepthBias%camera#bias#slope", bbCameraDepthBias);
 	rtSym("CameraReverseZ%camera%enable", bbCameraReverseZ);
 	rtSym("CameraColorWrite%camera%enable", bbCameraColorWrite);
 	rtSym("%CameraMatrix%camera%typ%tween=1", bbCameraMatrix);
+#endif
 	rtSym("CameraProject%camera#x#y#z", bbCameraProject);
 	rtSym("#ProjectedX", bbProjectedX);
 	rtSym("#ProjectedY", bbProjectedY);
@@ -2895,7 +3234,9 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("%CreateLight%type=1%parent=0", bbCreateLight);
 	rtSym("LightColor%light#red#green#blue", bbLightColor);
 	rtSym("LightRange%light#range", bbLightRange);
+#ifdef USING_LAME_FEATURES
 	rtSym("#GetLightRange%light", bbGetLightRange);
+#endif
 	rtSym("LightConeAngles%light#inner_angle#outer_angle", bbLightConeAngles);
 
 	rtSym("%CreatePivot%parent=0", bbCreatePivot);
@@ -2965,14 +3306,20 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("ResetEntity%entity", bbResetEntity);
 	rtSym("EntityType%entity%collision_type%recursive=0", bbEntityType);
 	rtSym("EntityPickMode%entity%pick_geometry%obscurer=1", bbEntityPickMode);
+#ifdef USING_LAME_FEATURES
 	rtSym("GetEntityPickMode%entity%pick_geometry%obscurer", bbGetEntityPickMode);
+#endif
 	rtSym("%GetParent%entity", bbGetParent);
 	rtSym("%GetEntityType%entity", bbGetEntityType);
+#ifdef USING_LAME_FEATURES
 	rtSym("MaskEntity%entity%mask", bbMaskEntity);
 	rtSym("%EntityMask%entity", bbEntityMask);
+#endif
 	rtSym("EntityRadius%entity#x_radius#y_radius=0", bbEntityRadius);
 	rtSym("EntityBox%entity#x#y#z#width#height#depth", bbEntityBox);
+#ifdef USING_LAME_FEATURES
 	rtSym("GetEntityBox%entity%x%y%z%width%height%depth", bbGetEntityBox);
+#endif
 	rtSym("#EntityDistance%source_entity%destination_entity", bbEntityDistance);
 	rtSym("#EntityDistanceSquared%source_entity%destination_entity", bbEntityDistanceSquared);
 	rtSym("%EntityCollided%entity%type", bbEntityCollided);
@@ -3018,20 +3365,26 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("%CountChildren%entity", bbCountChildren);
 	rtSym("%GetChild%entity%index", bbGetChild);
 	rtSym("%FindChild%entity$name", bbFindChild);
+#ifdef USING_LAME_FEATURES
 	rtSym("%FindMesh$file", bbFindMesh);
+#endif
 
 	rtSym("PaintEntity%entity%brush", bbPaintEntity);
 	rtSym("EntityColor%entity#red#green#blue", bbEntityColor);
 	rtSym("EntityAlpha%entity#alpha", bbEntityAlpha);
 	rtSym("EntityShininess%entity#shininess", bbEntityShininess);
+#ifdef USING_LAME_FEATURES
 	rtSym("EntityMaterial%entity#roughness#metallic", bbEntityMaterial);
+#endif
 	rtSym("EntityTexture%entity%texture%frame=0%index=0", bbEntityTexture);
 	rtSym("EntityBlend%entity%blend", bbEntityBlend);
+#ifdef USING_LAME_FEATURES
 	rtSym("%EntityColorR%entity", bbEntityColorR);
 	rtSym("%EntityColorG%entity", bbEntityColorG);
 	rtSym("%EntityColorB%entity", bbEntityColorB);
 	rtSym("#GetEntityAlpha%entity", bbGetEntityAlpha);
 	rtSym("%GetEntityBlend%entity", bbGetEntityBlend);
+#endif
 	rtSym("EntityFX%entity%fx", bbEntityFX);
 	rtSym("%EntityInstancing%entity%enable", bbEntityInstancing);
 	rtSym("EntityAutoFade%entity#near#far", bbEntityAutoFade);
@@ -3044,7 +3397,9 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 
 	rtSym("NameEntity%entity$name", bbNameEntity);
 	rtSym("$EntityName%entity", bbEntityName);
+#ifdef USING_LAME_FEATURES
 	rtSym("$EntityFilename%entity", bbEntityFilename);
+#endif
 	rtSym("$EntityClass%entity", bbEntityClass);
 
 	rtSym("%MemoryLoad", bbMemoryLoad);

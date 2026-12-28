@@ -2,7 +2,7 @@
 
 Thanks for your interest in BlitzX3D. This is a solo-maintained project, so
 please read this before opening a PR or issue
-  
+
 ## AI Policy
 
 I can't police how you write your PRs, nor do I care. But every contribution

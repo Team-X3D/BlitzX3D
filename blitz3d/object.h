@@ -7,7 +7,7 @@
 #include "animator.h"
 #include "collision.h"
 
-class gxSound;
+class sdlSound;
 
 struct ObjCollision {
 	Object* with;
@@ -41,8 +41,11 @@ public:
 	void setMask(int n) { mask = n; }
 	void setAnimation(const Animation& t) { anim = t; }
 	void setAnimator(Animator* t);
+	Animator* takeAnimator();
 
-	gxChannel* emitSound(gxSound* sound);
+	void adopt(Object& o);
+
+	sdlChannel* emitSound(sdlSound* sound);
 
 	//overridables!
 	virtual bool collide(const Line& line, float radius, ::Collision* curr_coll, const Transform& t) { return false; }
@@ -86,7 +89,7 @@ private:
 	int mask = 0;
 	float elapsed;
 	Vector velocity;
-	std::vector<gxChannel*> channels;
+	std::vector<sdlChannel*> channels;
 	Vector capt_pos, capt_scl;
 	Quat capt_rot;
 	mutable Object* last_copy;

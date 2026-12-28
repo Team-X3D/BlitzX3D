@@ -6,4 +6,7 @@
 #define VERSION		(BASE_VER|PRO_F)
 //#define CHINESE_SIMP
 
+//#define USING_ANGELSCRIPT
+//#define USING_RECAST
+#define USING_LAME_FEATURES
 #endif

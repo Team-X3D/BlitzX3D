@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -69,7 +69,7 @@
       <ProgramDataBaseFileName>.\Debug\</ProgramDataBaseFileName>
       <BasicRuntimeChecks>EnableFastChecks</BasicRuntimeChecks>
       <CallingConvention>StdCall</CallingConvention>
-      <AdditionalIncludeDirectories>$(DXSDK_DIR)Include;..\freetype\include;..\bass\include;..\angelscript\sdk\angelscript\include;..\angelscript\sdk\add_on;..\vendor\angelscript-JIT;..\vendor\recastnavigation\Recast\Include;..\vendor\recastnavigation\Detour\Include</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>..\freetype\include;..\bass\include;..\angelscript\sdk\angelscript\include;..\angelscript\sdk\add_on;..\vendor\angelscript-JIT;..\sdlgpu;..\vendor\recastnavigation\Recast\Include;..\vendor\recastnavigation\Detour\Include</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
@@ -84,7 +84,7 @@
     <Lib>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <OutputFile>.\Debug\bbruntime.lib</OutputFile>
-      <AdditionalLibraryDirectories>$(DXSDK_DIR)Lib\x86</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories></AdditionalLibraryDirectories>
     </Lib>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
@@ -125,7 +125,7 @@
       <CallingConvention>StdCall</CallingConvention>
       <ExceptionHandling>Async</ExceptionHandling>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(DXSDK_DIR)Include;..\freetype\include;..\bass\include;..\angelscript\sdk\angelscript\include;..\angelscript\sdk\add_on;..\vendor\angelscript-JIT;..\vendor\recastnavigation\Recast\Include;..\vendor\recastnavigation\Detour\Include</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>..\freetype\include;..\bass\include;..\angelscript\sdk\angelscript\include;..\angelscript\sdk\add_on;..\vendor\angelscript-JIT;..\sdlgpu;..\vendor\recastnavigation\Recast\Include;..\vendor\recastnavigation\Detour\Include</AdditionalIncludeDirectories>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <AdditionalOptions>
       </AdditionalOptions>
@@ -141,7 +141,7 @@
     <Lib>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <OutputFile>.\Release\bbruntime.lib</OutputFile>
-      <AdditionalLibraryDirectories>$(DXSDK_DIR)Lib\x86</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories></AdditionalLibraryDirectories>
     </Lib>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -272,6 +272,10 @@
   <ItemGroup>
     <ProjectReference Include="..\angelscript.vcxproj">
       <Project>{a3f1e7c2-9b4d-4e6a-8c1f-2d5b7e9a0c34}</Project>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
+    <ProjectReference Include="..\sdlgpu\sdlgpu.vcxproj">
+      <Project>{7b2e8f41-3c5d-4e6a-9f1b-8d2c4a6e0f53}</Project>
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
     </ProjectReference>
   </ItemGroup>

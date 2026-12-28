@@ -3,18 +3,18 @@
 #include "sprite.h"
 #include <algorithm>
 
-extern gxScene* gx_scene;
-extern gxGraphics* gx_graphics;
+extern sdlScene* sdl_scene;
+extern sdlGraphics* sdl_graphics;
 
 class Model::MeshQueue {
 	friend class Model;
 	union {
-		gxMesh* mesh;
+		sdlMesh* mesh;
 		MeshQueue* next;
 	};
 	int fv, vc, ft, tc;
 	Brush brush;
-	gxEffect* effect;
+	sdlEffect* effect;
 	int q_type;
 	uint64_t stateKey;
 	std::vector<float> bone_data;
@@ -27,18 +27,18 @@ class Model::MeshQueue {
 public:
 	MeshQueue() {}
 
-	MeshQueue(Model* o, gxMesh* m, int fv, int vc, int ft, int tc, const Brush& b, gxEffect* e, uint64_t key, bool inst) :
+	MeshQueue(Model* o, sdlMesh* m, int fv, int vc, int ft, int tc, const Brush& b, sdlEffect* e, uint64_t key, bool inst) :
 		mesh(m), fv(fv), vc(vc), ft(ft), tc(tc), brush(b), effect(e), stateKey(key), bone_cnt(0), owner(o), instance_ok(inst) {
 		int n = brush.getBlend();
-		q_type = (n == gxScene::BLEND_REPLACE) ? QUEUE_OPAQUE : QUEUE_TRANSPARENT;
+		q_type = (n == sdlScene::BLEND_REPLACE) ? QUEUE_OPAQUE : QUEUE_TRANSPARENT;
 	}
 
-	MeshQueue(Model* o, gxMesh* m, int fv, int vc, int ft, int tc, const Brush& b, gxEffect* e, uint64_t key,
+	MeshQueue(Model* o, sdlMesh* m, int fv, int vc, int ft, int tc, const Brush& b, sdlEffect* e, uint64_t key,
 		const float* bones, int n_bones) :
 		mesh(m), fv(fv), vc(vc), ft(ft), tc(tc), brush(b), effect(e), stateKey(key),
 		bone_data(bones, bones + n_bones * 12), bone_cnt(n_bones), owner(o), instance_ok(false) {
 		int n = brush.getBlend();
-		q_type = (n == gxScene::BLEND_REPLACE) ? QUEUE_OPAQUE : QUEUE_TRANSPARENT;
+		q_type = (n == sdlScene::BLEND_REPLACE) ? QUEUE_OPAQUE : QUEUE_TRANSPARENT;
 	}
 
 	int getQueueType()const {
@@ -49,15 +49,15 @@ public:
 	uint64_t getStateKey() const { return stateKey; }
 
 	void render() {
-		gx_scene->setRenderState(brush.getRenderState());
+		sdl_scene->setRenderState(brush.getRenderState());
 		if (bone_cnt > 0) {
-			gx_scene->setEffect(nullptr);
-			gx_scene->renderSkinned(mesh, fv, vc, ft, tc, bone_data.data(), bone_cnt);
+			sdl_scene->setEffect(nullptr);
+			sdl_scene->renderSkinned(mesh, fv, vc, ft, tc, bone_data.data(), bone_cnt);
 			return;
 		}
 		Sprite::flushStage();
-		gx_scene->setEffect(gx_graphics->verifyEffect(effect) ? effect : nullptr);
-		gx_scene->render(mesh, fv, vc, ft, tc);
+		sdl_scene->setEffect(sdl_graphics->verifyEffect(effect) ? effect : nullptr);
+		sdl_scene->render(mesh, fv, vc, ft, tc);
 	}
 	void* operator new(size_t sz) {
 		static const int GROW = 2048;
@@ -85,7 +85,7 @@ bool Model::any_instancing_opt_in = false;
 std::vector<Model::MeshQueue*> Model::pending_opaque;
 
 struct InstanceKey {
-	gxMesh* mesh;
+	sdlMesh* mesh;
 	int fv, vc, ft, tc;
 	Brush brush;
 
@@ -100,16 +100,16 @@ struct InstanceKey {
 };
 
 static bool canInstanceBrush(const Brush& brush) {
-	const gxScene::RenderState& rs = brush.getRenderState();
+	const sdlScene::RenderState& rs = brush.getRenderState();
 	if(rs.effect) return false;
-	if(rs.fx & (gxScene::FX_FLATSHADED | gxScene::FX_EMISSIVE)) return false;
+	if(rs.fx & (sdlScene::FX_FLATSHADED | sdlScene::FX_EMISSIVE)) return false;
 
-	for(int k = 0; k < gxScene::MAX_TEXTURES; ++k) {
-		const gxScene::RenderState::TexState& ts = rs.tex_states[k];
+	for(int k = 0; k < sdlScene::MAX_TEXTURES; ++k) {
+		const sdlScene::RenderState::TexState& ts = rs.tex_states[k];
 		if(!ts.canvas) continue;
 		if(ts.matrix) return false;
-		if(ts.flags & gxScene::TEX_COORDS2) return false;
-		if(ts.canvas->getFlags() & (gxCanvas::CANVAS_TEX_SPHERE | gxCanvas::CANVAS_TEX_CUBE)) return false;
+		if(ts.flags & sdlScene::TEX_COORDS2) return false;
+		if(ts.canvas->getFlags() & (sdlCanvas::CANVAS_TEX_SPHERE | sdlCanvas::CANVAS_TEX_CUBE)) return false;
 	}
 	return true;
 }
@@ -118,7 +118,7 @@ bool Model::brushSupportsInstancing(const Brush& brush) {
 	return canInstanceBrush(brush);
 }
 
-static uint64_t computeStateKey(const Brush& b, gxEffect* e) {
+static uint64_t computeStateKey(const Brush& b, sdlEffect* e) {
 	const auto& rs = b.getRenderState();
 	uint64_t key = 0;
 
@@ -127,7 +127,7 @@ static uint64_t computeStateKey(const Brush& b, gxEffect* e) {
 	key ^= (uint64_t)(rs.alpha * 255.0f) << 16;
 	key ^= (uint64_t)(rs.shininess * 255.0f) << 24;
 
-	for (int i = 0; i < gxScene::MAX_TEXTURES; ++i) {
+	for (int i = 0; i < sdlScene::MAX_TEXTURES; ++i) {
 		if (rs.tex_states[i].canvas) {
 			uint64_t ptr = (uint64_t)(uintptr_t)rs.tex_states[i].canvas;
 			key ^= (ptr << (i * 8)) ^ (ptr >> (64 - i * 8));
@@ -202,17 +202,17 @@ void Model::enqueue(MeshQueue* q) {
 	queues[q->getQueueType()].push_back(q);
 }
 
-void Model::enqueue(gxMesh* mesh, int fv, int vc, int ft, int tc) {
+void Model::enqueue(sdlMesh* mesh, int fv, int vc, int ft, int tc) {
 	uint64_t key = computeStateKey(render_brush, renderEffect);
 	enqueue(new MeshQueue(this, mesh, fv, vc, ft, tc, render_brush, renderEffect, key, true));
 }
 
-void Model::enqueue(gxMesh* mesh, int fv, int vc, int ft, int tc, const Brush& brush, bool allow_instance) {
+void Model::enqueue(sdlMesh* mesh, int fv, int vc, int ft, int tc, const Brush& brush, bool allow_instance) {
 	uint64_t key = computeStateKey(brush, renderEffect);
 	enqueue(new MeshQueue(this, mesh, fv, vc, ft, tc, brush, renderEffect, key, allow_instance));
 }
 
-void Model::enqueueSkinned(gxMesh* mesh, int fv, int vc, int ft, int tc, const Brush& brush,
+void Model::enqueueSkinned(sdlMesh* mesh, int fv, int vc, int ft, int tc, const Brush& brush,
 	const float* bone_data, int bone_cnt) {
 	uint64_t key = computeStateKey(brush, renderEffect);
 	enqueue(new MeshQueue(this, mesh, fv, vc, ft, tc, brush, renderEffect, key, bone_data, bone_cnt));
@@ -250,7 +250,7 @@ void Model::renderQueue(int type) {
 
 void Model::beginOpaqueBatch() {
 	pending_opaque.clear();
-	batch_opaque = gx_graphics && gx_graphics->instancingSupported() && (instancing_enabled || any_instancing_opt_in);
+	batch_opaque = sdl_graphics && sdl_graphics->instancingSupported() && (instancing_enabled || any_instancing_opt_in);
 }
 
 void Model::flushOpaqueBatch() {
@@ -270,7 +270,7 @@ void Model::flushOpaqueBatch() {
 		MeshQueue* first = items[0];
 
 		if(items.size() < 2) {
-			gx_scene->setWorldMatrix((gxScene::Matrix*)&first->owner->getRenderTform());
+			sdl_scene->setWorldMatrix((sdlScene::Matrix*)&first->owner->getRenderTform());
 			first->render();
 			delete first;
 			continue;
@@ -285,27 +285,41 @@ void Model::flushOpaqueBatch() {
 			instance_data.push_back(t.m.i.z); instance_data.push_back(t.m.j.z); instance_data.push_back(t.m.k.z); instance_data.push_back(t.v.z);
 		}
 
-		gx_scene->setRenderState(first->brush.getRenderState());
+		sdl_scene->setRenderState(first->brush.getRenderState());
 		Sprite::flushStage();
 
-		if(gx_scene->renderInstanced(first->mesh, first->fv, first->vc, first->ft, first->tc,
+		if(sdl_scene->renderInstanced(first->mesh, first->fv, first->vc, first->ft, first->tc,
 			instance_data.data(), (int)items.size())) {
 			for(auto q : items) delete q;
 			continue;
 		}
 
 		for(auto q : items) {
-			gx_scene->setWorldMatrix((gxScene::Matrix*)&q->owner->getRenderTform());
+			sdl_scene->setWorldMatrix((sdlScene::Matrix*)&q->owner->getRenderTform());
 			q->render();
 			delete q;
 		}
 	}
 }
 
-void Model::setEffect(gxEffect* e) {
+void Model::setEffect(sdlEffect* e) {
 	entityEffect = e;
 }
 
-gxEffect* Model::getEffect() const {
+void Model::adopt(Model& m) {
+	space = m.space;
+	brush = m.brush;
+	render_brush = m.render_brush;
+	w_brush = true;
+	captured_alpha = m.captured_alpha;
+	tweened_alpha = m.tweened_alpha;
+	auto_fade = m.auto_fade;
+	auto_fade_nr = m.auto_fade_nr;
+	auto_fade_fr = m.auto_fade_fr;
+	entityEffect = m.entityEffect;
+	renderEffect = m.renderEffect;
+}
+
+sdlEffect* Model::getEffect() const {
 	return entityEffect;
 }

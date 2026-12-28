@@ -70,7 +70,7 @@
       <ProgramDataBaseFileName>.\Debug\</ProgramDataBaseFileName>
       <BasicRuntimeChecks>EnableFastChecks</BasicRuntimeChecks>
       <CallingConvention>StdCall</CallingConvention>
-      <AdditionalIncludeDirectories>$(DXSDK_DIR)Include;$(ProjectDir)..\freetype\include;$(ProjectDir)..\bass\include;</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\freetype\include;$(ProjectDir)..\bass\include;$(ProjectDir)..\packages\FreeImageNative.3.17.0\build\native\include\;</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
@@ -97,10 +97,21 @@
       <OutputFile>..\_release\bin\runtime.dll</OutputFile>
       <ImportLibrary>..\_release\userlibs\runtime.lib</ImportLibrary>
       <AdditionalOptions> /FIXED:NO</AdditionalOptions>
-      <AdditionalDependencies>delayimp.lib;bcrypt.lib;avformat.lib;FreeImage.lib;avcodec.lib;avutil.lib;swscale.lib;wsock32.lib;wininet.lib;amstrmid.lib;winmm.lib;dxguid.lib;ddraw.lib;d3d9.lib;d3dx9.lib;dsound.lib;dinput8.lib;setupapi.lib;imm32.lib;version.lib;odbc32.lib;odbccp32.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalLibraryDirectories>$(DXSDK_DIR)Lib\x86;..\ffmpeg\lib;$(SolutionDir)packages\FreeImageNative.3.17.0\build\native\lib\Win32</AdditionalLibraryDirectories>
-      <DelayLoadDLLs>d3dx9_43.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+      <AdditionalDependencies>delayimp.lib;SDL_image-static.lib;SDL3_ttf-static.lib;bcrypt.lib;avformat.lib;FreeImage.lib;avcodec.lib;avutil.lib;swscale.lib;wsock32.lib;wininet.lib;amstrmid.lib;winmm.lib;dxguid.lib;ddraw.lib;d3d9.lib;dsound.lib;dinput8.lib;setupapi.lib;imm32.lib;version.lib;odbc32.lib;odbccp32.lib;spirv-cross-c-shared.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(ProjectDir)..\Win32\$(Configuration);..\ffmpeg\lib;$(ProjectDir)..\packages\FreeImageNative.3.17.0\build\native\lib\Win32;..\tools\spirv-cross\lib</AdditionalLibraryDirectories>
+      <DelayLoadDLLs>%(DelayLoadDLLs)</DelayLoadDLLs>
     </Link>
+    <PostBuildEvent>
+      <Command>if not exist "$(DxcX86Dir)\dxcompiler.dll" echo warning: dxcompiler.dll not found (tools\dxc-x86 or Windows SDK)
+if exist "$(DxcX86Dir)\dxcompiler.dll" copy /Y "$(DxcX86Dir)\dxcompiler.dll" "$(OutDir)dxcompiler.dll"
+if exist "$(DxcX86Dir)\dxil.dll" copy /Y "$(DxcX86Dir)\dxil.dll" "$(OutDir)dxil.dll"
+copy /Y "$(ProjectDir)..\tools\spirv-cross\bin\spirv-cross-c-shared.dll" "$(OutDir)spirv-cross-c-shared.dll"
+if not exist "$(DxcX64Dir)\dxc.exe" echo warning: dxc64 not found (tools\dxc-x64 or Windows SDK); Vulkan shader compilation will be unavailable
+if exist "$(DxcX64Dir)\dxc.exe" if not exist "$(OutDir)dxc64" mkdir "$(OutDir)dxc64"
+if exist "$(DxcX64Dir)\dxc.exe" copy /Y "$(DxcX64Dir)\dxc.exe" "$(OutDir)dxc64\dxc.exe"
+if exist "$(DxcX64Dir)\dxcompiler.dll" copy /Y "$(DxcX64Dir)\dxcompiler.dll" "$(OutDir)dxc64\dxcompiler.dll"
+if exist "$(DxcX64Dir)\dxil.dll" copy /Y "$(DxcX64Dir)\dxil.dll" "$(OutDir)dxc64\dxil.dll"</Command>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <ClCompile>
@@ -137,7 +148,7 @@
       <MinimalRebuild>false</MinimalRebuild>
       <CallingConvention>StdCall</CallingConvention>
       <LanguageStandard>stdcpp20</LanguageStandard>
-      <AdditionalIncludeDirectories>$(DXSDK_DIR)Include;$(ProjectDir)..\freetype\include;$(ProjectDir)..\bass\include;$(ProjectDir)..\vendor\mimalloc\include;</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\freetype\include;$(ProjectDir)..\bass\include;$(ProjectDir)..\packages\FreeImageNative.3.17.0\build\native\include\;$(ProjectDir)..\vendor\mimalloc\include;</AdditionalIncludeDirectories>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <Midl>
@@ -161,17 +172,32 @@
       <SubSystem>Windows</SubSystem>
       <OutputFile>..\_release\bin\runtime.dll</OutputFile>
       <ImportLibrary>..\_release\userlibs\runtime.lib</ImportLibrary>
-      <AdditionalDependencies>delayimp.lib;bcrypt.lib;psapi.lib;avformat.lib;FreeImage.lib;avcodec.lib;avutil.lib;swscale.lib;wsock32.lib;wininet.lib;amstrmid.lib;winmm.lib;dxguid.lib;ddraw.lib;d3d9.lib;d3dx9.lib;dsound.lib;dinput8.lib;setupapi.lib;imm32.lib;version.lib;odbc32.lib;odbccp32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>delayimp.lib;SDL_image-static.lib;SDL3_ttf-static.lib;bcrypt.lib;psapi.lib;avformat.lib;FreeImage.lib;avcodec.lib;avutil.lib;swscale.lib;wsock32.lib;wininet.lib;amstrmid.lib;winmm.lib;dxguid.lib;ddraw.lib;d3d9.lib;dsound.lib;dinput8.lib;setupapi.lib;imm32.lib;version.lib;odbc32.lib;odbccp32.lib;spirv-cross-c-shared.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <GenerateDebugInformation>false</GenerateDebugInformation>
       <AdditionalOptions>/SAFESEH:NO %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalLibraryDirectories>$(DXSDK_DIR)Lib\x86;..\ffmpeg\lib;$(SolutionDir)packages\FreeImageNative.3.17.0\build\native\lib\Win32</AdditionalLibraryDirectories>
-      <DelayLoadDLLs>d3dx9_43.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+      <AdditionalLibraryDirectories>$(ProjectDir)..\Win32\$(Configuration);..\ffmpeg\lib;$(ProjectDir)..\packages\FreeImageNative.3.17.0\build\native\lib\Win32;..\tools\spirv-cross\lib</AdditionalLibraryDirectories>
+      <DelayLoadDLLs>%(DelayLoadDLLs)</DelayLoadDLLs>
     </Link>
     <PostBuildEvent>
       <Command>copy /Y "$(ProjectDir)..\bass\bin\bass.dll" "$(OutDir)bass.dll"
+if not exist "$(DxcX86Dir)\dxcompiler.dll" echo warning: dxcompiler.dll not found (tools\dxc-x86 or Windows SDK)
+if exist "$(DxcX86Dir)\dxcompiler.dll" copy /Y "$(DxcX86Dir)\dxcompiler.dll" "$(OutDir)dxcompiler.dll"
+if exist "$(DxcX86Dir)\dxil.dll" copy /Y "$(DxcX86Dir)\dxil.dll" "$(OutDir)dxil.dll"
+copy /Y "$(ProjectDir)..\tools\spirv-cross\bin\spirv-cross-c-shared.dll" "$(OutDir)spirv-cross-c-shared.dll"
+if not exist "$(DxcX64Dir)\dxc.exe" echo warning: dxc64 not found (tools\dxc-x64 or Windows SDK); Vulkan shader compilation will be unavailable
+if exist "$(DxcX64Dir)\dxc.exe" if not exist "$(OutDir)dxc64" mkdir "$(OutDir)dxc64"
+if exist "$(DxcX64Dir)\dxc.exe" copy /Y "$(DxcX64Dir)\dxc.exe" "$(OutDir)dxc64\dxc.exe"
+if exist "$(DxcX64Dir)\dxcompiler.dll" copy /Y "$(DxcX64Dir)\dxcompiler.dll" "$(OutDir)dxc64\dxcompiler.dll"
+if exist "$(DxcX64Dir)\dxil.dll" copy /Y "$(DxcX64Dir)\dxil.dll" "$(OutDir)dxc64\dxil.dll"
 copy /Y "$(ProjectDir)..\freetype\objs\$(Platform)\$(Configuration)\freetype.dll" "$(OutDir)freetype.dll"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
+  <PropertyGroup>
+    <DxcX86Dir Condition="exists('$(ProjectDir)..\tools\dxc-x86\dxcompiler.dll')">$(ProjectDir)..\tools\dxc-x86</DxcX86Dir>
+    <DxcX86Dir Condition="'$(DxcX86Dir)'=='' And exists('$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x86\dxcompiler.dll')">$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x86</DxcX86Dir>
+    <DxcX64Dir Condition="exists('$(ProjectDir)..\tools\dxc-x64\dxc.exe')">$(ProjectDir)..\tools\dxc-x64</DxcX64Dir>
+    <DxcX64Dir Condition="'$(DxcX64Dir)'=='' And exists('$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxc.exe')">$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64</DxcX64Dir>
+  </PropertyGroup>
   <ItemGroup>
     <ClCompile Include="bbruntime_dll.cpp" />
     <ClCompile Include="mimalloc_override.cpp">
@@ -212,11 +238,12 @@ copy /Y "$(ProjectDir)..\freetype\objs\$(Platform)\$(Configuration)\freetype.dll
     <ProjectReference Include="..\blitz3d\blitz3d.vcxproj">
       <Project>{60bb991f-8721-4a17-9f70-79d0ee5507fa}</Project>
     </ProjectReference>
-    <ProjectReference Include="..\freetype\builds\windows\vc2010\freetype.vcxproj">
-      <Project>{78b079bd-9fc7-4b9e-b4a6-96da0f00248b}</Project>
-    </ProjectReference>
-    <ProjectReference Include="..\gxruntime\gxruntime.vcxproj">
+    <ProjectReference Include="..\sdlruntime\sdlruntime.vcxproj">
       <Project>{a124d746-4a3b-401d-ae99-6a838595bc8c}</Project>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
+    <ProjectReference Include="..\sdlgpu\sdlgpu.vcxproj">
+      <Project>{7b2e8f41-3c5d-4e6a-9f1b-8d2c4a6e0f53}</Project>
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
     </ProjectReference>
     <ProjectReference Include="..\stdutil\stdutil.vcxproj">
@@ -227,20 +254,14 @@ copy /Y "$(ProjectDir)..\freetype\objs\$(Platform)\$(Configuration)\freetype.dll
       <Project>{f064d5d3-af96-4c8b-8980-221d65d899d3}</Project>
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
     </ProjectReference>
+    <ProjectReference Include="..\freetype\builds\windows\vc2010\freetype.vcxproj">
+      <Project>{78b079bd-9fc7-4b9e-b4a6-96da0f00248b}</Project>
+    </ProjectReference>
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
-    <Import Project="..\packages\FreeImageNative.redist.3.17.0\build\native\FreeImageNative.redist.targets" Condition="Exists('..\packages\FreeImageNative.redist.3.17.0\build\native\FreeImageNative.redist.targets')" />
-    <Import Project="..\packages\FreeImageNative.3.17.0\build\native\FreeImageNative.targets" Condition="Exists('..\packages\FreeImageNative.3.17.0\build\native\FreeImageNative.targets')" />
   </ImportGroup>
-  <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
-    <PropertyGroup>
-      <ErrorText>This project references NuGet package(s) that are missing on this computer. Use NuGet Package Restore to download them.  For more information, see http://go.microsoft.com/fwlink/?LinkID=322105. The missing file is {0}.</ErrorText>
-    </PropertyGroup>
-    <Error Condition="!Exists('..\packages\FreeImageNative.redist.3.17.0\build\native\FreeImageNative.redist.targets')" Text="$([System.String]::Format('$(ErrorText)', '..\packages\FreeImageNative.redist.3.17.0\build\native\FreeImageNative.redist.targets'))" />
-    <Error Condition="!Exists('..\packages\FreeImageNative.3.17.0\build\native\FreeImageNative.targets')" Text="$([System.String]::Format('$(ErrorText)', '..\packages\FreeImageNative.3.17.0\build\native\FreeImageNative.targets'))" />
-  </Target>
 </Project>

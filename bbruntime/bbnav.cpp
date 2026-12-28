@@ -1,3 +1,7 @@
+#include "../config/config.h"
+
+#ifdef USING_RECAST
+
 #include "std.h"
 #include "bbsys.h"
 #include "bbnav.h"
@@ -826,7 +830,7 @@ namespace {
 		maxSlope = std::max(1.0f, std::min(89.0f, maxSlope));
 		step = std::max(0.0f, std::min(2.0f, step));
 		if (!navBake(n, cellSize, radius, height, maxSlope, step, collisionType)) {
-			gx_runtime->debugLog("NavBakeWorld: bake failed (no walkable collidable geometry?)");
+			sdl_runtime->debugLog("NavBakeWorld: bake failed (no walkable collidable geometry?)");
 			return 0;
 		}
 		n->buildVerts.clear();
@@ -957,3 +961,5 @@ void nav_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("%NavFinalize%nav", bbNavFinalize);
 	rtSym("%NavBakeWorld%nav#cellSize=0.3#agentRadius=0.3#agentHeight=1.8#maxSlope=45#stepHeight=0.25%collisionType=-1", bbNavBakeWorld);
 }
+
+#endif

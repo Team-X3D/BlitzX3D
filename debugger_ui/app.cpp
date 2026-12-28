@@ -172,6 +172,7 @@ bool App::readSnapshot() {
 	{
 		int n = 0;
 		if (!s.readInt(n) || n < 0 || n > 100000) return false;
+		const int prevLogCount = (int)log.size();
 		log.clear();
 		log.reserve(n);
 		for (int k = 0; k < n; ++k) {
@@ -180,7 +181,7 @@ bool App::readSnapshot() {
 			if (!s.readByte(sev) || !s.readStr(text)) return false;
 			log.push_back({ (ELogSeverity)sev, text });
 		}
-		logPendingScroll = true;
+		logPendingScroll = (n != prevLogCount);
 	}
 	{
 		int n = 0;
@@ -411,11 +412,12 @@ void App::drawSourceTab() {
 }
 
 void App::drawDebugLog() {
-	bool scroll = logPendingScroll;
-	logPendingScroll = false;
+	if (logPendingScroll) {
+		ImGui::SetNextWindowScroll(ImVec2(-1.0f, FLT_MAX));
+		logPendingScroll = false;
+	}
 
-	ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(prefs.rgb_default[0], prefs.rgb_default[1], prefs.rgb_default[2], 255));
-	ImGui::BeginChild("##logscroll", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar);
+	logView.clear();
 	const size_t logCount = log.size();
 	const size_t startIndex = logCount > 2000 ? logCount - 2000 : 0;
 	for (size_t k = startIndex; k < logCount; ++k) {
@@ -423,11 +425,17 @@ void App::drawDebugLog() {
 		if (m_currentFilter == 1 && e.severity != LOG_INFO) continue;
 		if (m_currentFilter == 2 && e.severity != LOG_WARNING) continue;
 		if (m_currentFilter == 3 && e.severity != LOG_ERROR) continue;
-		ImGui::TextUnformatted(e.text.c_str());
+		logView += e.text;
+		logView += '\n';
 	}
-	if (scroll) ImGui::SetScrollHereY(1.0f);
-	ImGui::EndChild();
-	ImGui::PopStyleColor();
+	if (logView.empty())
+		logView.push_back('\n');
+
+	ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(prefs.rgb_default[0], prefs.rgb_default[1], prefs.rgb_default[2], 255));
+	ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(0, 0, 0, 0));
+	ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(0, 0, 0, 0));
+	ImGui::InputTextMultiline("##logscroll", (char*)logView.c_str(), (int)logView.size() + 1, ImVec2(-FLT_MIN, -FLT_MIN), ImGuiInputTextFlags_ReadOnly | ImGuiInputTextFlags_NoUndoRedo, NULL, NULL);
+	ImGui::PopStyleColor(3);
 }
 
 void App::drawProfilerTab() {

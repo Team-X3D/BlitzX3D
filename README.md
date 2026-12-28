@@ -50,6 +50,7 @@ Need help, have a question, or found a problem?
 
 | Project | Link |
 |---|---|
+| **SCP - Containment Breach Multiplayer** | [Steam](https://store.steampowered.com/app/1782380/SCP_Containment_Breach_Multiplayer/) |
 | **SCP - Containment Breach Ultimate Edition Reborn 1.6** | [GitHub](https://github.com/SnoeGit/scpcb-ue-my) |
 
 ## Verified & total support

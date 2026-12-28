@@ -5,15 +5,15 @@
 #include "meshutil.h"
 
 
-static FILE* in;
-static long file_end;
-static std::vector<int> chunk_stack;
-static std::vector<Texture> textures;
-static std::vector<Brush> brushes;
-static std::vector<Object*> bones;
+static thread_local FILE* in;
+static thread_local long file_end;
+static thread_local std::vector<int> chunk_stack;
+static thread_local std::vector<Texture> textures;
+static thread_local std::vector<Brush> brushes;
+static thread_local std::vector<Object*> bones;
 
-static bool collapse;
-static bool animonly;
+static thread_local bool collapse;
+static thread_local bool animonly;
 
 static int swap_endian(int n) {
 	return ((n & 0xff) << 24) | ((n & 0xff00) << 8) | ((n & 0xff0000) >> 8) | ((n & 0xff000000) >> 24);
@@ -114,7 +114,7 @@ static void readTextures() {
 		Texture tex(name, flags & 0xffff);
 
 		tex.setBlend(blend);
-		if (flags & 0x10000) tex.setFlags(gxScene::TEX_COORDS2);
+		if (flags & 0x10000) tex.setFlags(sdlScene::TEX_COORDS2);
 
 		if (pos[0] != 0 || pos[1] != 0) tex.setPosition(pos[0], pos[1]);
 		if (scl[0] != 1 || scl[1] != 1) tex.setScale(scl[0], scl[1]);
