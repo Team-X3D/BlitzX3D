@@ -374,7 +374,6 @@
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\io\SDL_sysasyncio.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\haptic\SDL_haptic_c.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\haptic\SDL_syshaptic.h" />
-    <ClInclude Include="$(SolutionDir)vendor\SDL3\src\haptic\SDL_hidapihaptic.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\haptic\windows\SDL_dinputhaptic_c.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\haptic\windows\SDL_windowshaptic_c.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\haptic\hidapi\SDL_hidapihaptic_c.h" />
@@ -392,8 +391,6 @@
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\joystick\usb_ids.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\joystick\virtual\SDL_virtualjoystick_c.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\joystick\windows\SDL_dinputjoystick_c.h" />
-    <ClInclude Include="$(SolutionDir)vendor\SDL3\src\joystick\windows\SDL_rawinputjoystick_c.h" />
-    <ClInclude Include="$(SolutionDir)vendor\SDL3\src\joystick\windows\SDL_windowsjoystick_c.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\joystick\windows\SDL_xinputjoystick_c.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\libm\math_libm.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\libm\math_private.h" />
@@ -483,7 +480,6 @@
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\video\khronos\vulkan\vk_icd.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\video\khronos\vulkan\vk_layer.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\video\khronos\vulkan\vk_platform.h" />
-    <ClInclude Include="$(SolutionDir)vendor\SDL3\src\video\khronos\vulkan\vk_sdk_platform.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\video\khronos\vulkan\vulkan.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\video\khronos\vulkan\vulkan_android.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\video\khronos\vulkan\vulkan_beta.h" />
@@ -523,7 +519,6 @@
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\video\SDL_vulkan_internal.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\video\SDL_yuv_c.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\video\windows\SDL_msctf.h" />
-    <ClInclude Include="$(SolutionDir)vendor\SDL3\src\video\windows\SDL_surface_utils.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\video\windows\SDL_windowsclipboard.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\video\windows\SDL_windowsevents.h" />
     <ClInclude Include="$(SolutionDir)vendor\SDL3\src\video\windows\SDL_windowsframebuffer.h" />
@@ -653,9 +648,6 @@
     <ClCompile Include="$(SolutionDir)vendor\SDL3\src\joystick\SDL_steam_virtual_gamepad.c" />
     <ClCompile Include="$(SolutionDir)vendor\SDL3\src\joystick\virtual\SDL_virtualjoystick.c" />
     <ClCompile Include="$(SolutionDir)vendor\SDL3\src\joystick\windows\SDL_dinputjoystick.c" />
-    <ClCompile Include="$(SolutionDir)vendor\SDL3\src\joystick\windows\SDL_rawinputjoystick.c" />
-    <ClCompile Include="$(SolutionDir)vendor\SDL3\src\joystick\windows\SDL_windowsjoystick.c" />
-    <ClCompile Include="$(SolutionDir)vendor\SDL3\src\joystick\windows\SDL_windows_gaming_input.c" />
     <ClCompile Include="$(SolutionDir)vendor\SDL3\src\joystick\windows\SDL_xinputjoystick.c" />
     <ClCompile Include="$(SolutionDir)vendor\SDL3\src\libm\s_modf.c" />
     <ClCompile Include="$(SolutionDir)vendor\SDL3\src\loadso\windows\SDL_sysloadso.c" />
