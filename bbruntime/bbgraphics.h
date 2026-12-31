@@ -54,9 +54,7 @@ void	 bbLockBuffer(sdlCanvas* buff);
 void	 bbUnlockBuffer(sdlCanvas* buff);
 int  bbBufferWidth(sdlCanvas* buff);
 int  bbBufferHeight(sdlCanvas* buff);
-#ifdef USING_LAME_FEATURES
 void bbDrawBufferRect(sdlCanvas* src, int dx, int dy, int dw, int dh, int sx, int sy, int sw, int sh);
-#endif
 int		 bbReadPixel(int x, int y, sdlCanvas* buff);
 void	 bbWritePixel(int x, int y, int argb, sdlCanvas* buff);
 int		 bbReadPixelFast(int x, int y, sdlCanvas* buff);
@@ -141,10 +139,8 @@ int		 bbImagesCollide(bbImage* i1, int x1, int y1, int f1, bbImage* i2, int x2, 
 int		 bbRectsOverlap(int x1, int y1, int w1, int h1, int x2, int y2, int w2, int h2);
 int		 bbImageRectOverlap(bbImage* i, int x, int y, int r_x, int r_y, int r_w, int r_h);
 int		 bbImageRectCollide(bbImage* i, int x, int y, int f, int r_x, int r_y, int r_w, int r_h);
-#ifdef USING_LAME_FEATURES
 int bbImageWidthUnscaled(bbImage* i);
 int bbImageHeightUnscaled(bbImage* i);
-#endif
 
 //effects
 BBStr* bbGetEffectError();

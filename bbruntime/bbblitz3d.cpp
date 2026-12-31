@@ -822,7 +822,6 @@ void bbFreeTexture(Texture* t) {
 	if (texture_set.erase(t)) delete t;
 }
 
-#ifdef USING_LAME_FEATURES
 int bbGetTexturesCount() {
 	return (int)texture_set.size();
 }
@@ -834,7 +833,6 @@ Texture* bbGetTexture(int id) {
 	}
 	return 0;
 }
-#endif
 
 void bbTextureBlend(Texture* t, int blend) {
 	debugTexture(t, "TextureBlend");
@@ -968,7 +966,6 @@ void  bbFreeBrush(Brush* b) {
 	if (brush_set.erase(b)) delete b;
 }
 
-#ifdef USING_LAME_FEATURES
 int bbGetBrushesCount() {
 	return (int)brush_set.size();
 }
@@ -980,7 +977,6 @@ Brush* bbGetBrush(int id) {
 	}
 	return 0;
 }
-#endif
 
 void  bbBrushColor(Brush* br, float r, float g, float b) {
 	debugBrush(br, "BrushColor");
@@ -997,12 +993,10 @@ void  bbBrushShininess(Brush* b, float n) {
 	b->setShininess(n);
 }
 
-#ifdef USING_LAME_FEATURES
 void bbBrushMaterial(Brush* b, float roughness, float metallic) {
 	debugBrush(b, "BrushMaterial");
 	b->setMaterial(roughness, metallic);
 }
-#endif
 
 void  bbBrushTexture(Brush* b, Texture* t, int frame, int index) {
 	debugBrush(b, "BrushTexture");
@@ -1017,7 +1011,6 @@ Texture* bbGetBrushTexture(Brush* b, int index) {
 	return tex;
 }
 
-#ifdef USING_LAME_FEATURES
 Texture* bbGetEntityTexture(Model* m, int index) {
 	debugModel(m, "GetEntityTexture");
 	Texture* tex = new Texture(m->getBrush().getTexture(index));
@@ -1028,19 +1021,16 @@ Texture* bbGetEntityTexture(Model* m, int index) {
 sdlCanvas* bbGetEntityTextureBuffer(Model* m, int tid, int bid) {
 	return bbTextureBuffer(bbGetEntityTexture(m, tid), bid);
 }
-#endif
 
 void  bbBrushBlend(Brush* b, int blend) {
 	debugBrush(b, "BrushBlend");
 	b->setBlend(blend);
 }
 
-#ifdef USING_LAME_FEATURES
 int bbGetBrushBlend(Brush* b) {
 	debugBrush(b, "GetBrushBlend");
 	return b->getBlend();
 }
-#endif
 
 void  bbBrushFX(Brush* b, int fx) {
 	debugBrush(b, "BrushFX");
@@ -1238,7 +1228,6 @@ void bbMeshCullBox(MeshModel* m, float x, float y, float z, float width, float h
 	m->setCullBox(Box(Vector(x, y, z), Vector(x + width, y + height, z + depth)));
 }
 
-#ifdef USING_LAME_FEATURES
 void bbGetMeshBox(MeshModel* m, float* x, float* y, float* z, float* width, float* height, float* depth) {
 	debugMesh(m, "GetMeshBox");
 	Box box = m->getWorldBounds();
@@ -1249,7 +1238,6 @@ void bbGetMeshBox(MeshModel* m, float* x, float* y, float* z, float* width, floa
 	if (height) *height = box.b.y - box.a.y;
 	if (depth) *depth = box.b.z - box.a.z;
 }
-#endif
 
 //EFFECTS
 
@@ -1610,7 +1598,6 @@ void  bbCameraFogMode(Camera* c, int mode) {
 	c->setFogMode(mode);
 }
 
-#ifdef USING_LAME_FEATURES
 void bbCameraCullMode(Camera* c, int mode) {
 	debugCamera(c, "CameraCullMode");
 	c->setCullMode(mode);
@@ -1638,6 +1625,7 @@ Matrix* bbCameraMatrix(Camera* c, int typ, float tween) {
 	return &mat;
 }
 
+#ifdef USING_LAME_FEATURES
 void bbSetScissorRect(int enable, int x, int y, int width, int height) {
 	debug3d("SetScissorRect");
 	sdl_scene->setScissorRect(enable != 0, x, y, width, height);
@@ -1821,12 +1809,10 @@ void  bbLightRange(Light* light, float range) {
 	light->setRange(range);
 }
 
-#ifdef USING_LAME_FEATURES
 float bbGetLightRange(Light* light) {
 	debugLight(light, "GetLightRange");
 	return light->getGxLight()->d3d_light.Range;
 }
-#endif
 
 void  bbLightConeAngles(Light* light, float inner, float outer) {
 	debugLight(light, "LightConeAngles");
@@ -2209,7 +2195,6 @@ Entity* bbFindChild(Entity* e, BBStr* t) {
 	return e;
 }
 
-#ifdef USING_LAME_FEATURES
 Entity* bbFindMesh(BBStr* file) {
 	std::string f = *file;
 	delete file;
@@ -2223,7 +2208,6 @@ Entity* bbFindMesh(BBStr* file) {
 	}
 	return 0;
 }
-#endif
 
 ////////////////////////
 // ANIMATION COMMANDS //
@@ -2377,12 +2361,10 @@ void  bbEntityShininess(Model* m, float shininess) {
 	m->setShininess(shininess);
 }
 
-#ifdef USING_LAME_FEATURES
 void bbEntityMaterial(Model* m, float roughness, float metallic) {
 	debugModel(m, "EntityMaterial");
 	m->setMaterial(roughness, metallic);
 }
-#endif
 
 void  bbEntityTexture(Model* m, Texture* t, int frame, int index) {
 	debugModel(m, "EntityTexture");
@@ -2406,7 +2388,6 @@ int bbEntityInstancing(Model* m, int enable) {
 	return m->supportsInstancing() ? 1 : 0;
 }
 
-#ifdef USING_LAME_FEATURES
 int bbEntityColorR(Model* m) {
 	debugModel(m, "EntityColorR");
 	return (int)(m->getBrush().getColor().x * 255.0f);
@@ -2431,7 +2412,6 @@ int bbGetEntityBlend(Model* m) {
 	debugModel(m, "GetEntityBlend");
 	return m->getBrush().getBlend();
 }
-#endif
 
 void  bbEntityAutoFade(Model* m, float nr, float fr) {
 	debugModel(m, "EntityAutoFade");
@@ -2612,7 +2592,6 @@ int  bbGetEntityType(Object* o) {
 	return o->getCollisionType();
 }
 
-#ifdef USING_LAME_FEATURES
 void bbMaskEntity(Object* o, int mask) {
 	debugObject(o, "MaskEntity");
 	o->setMask(mask);
@@ -2622,7 +2601,6 @@ int bbEntityMask(Object* o) {
 	debugObject(o, "EntityMask");
 	return o->getMask();
 }
-#endif
 
 void  bbEntityRadius(Object* o, float x_radius, float y_radius) {
 	debugObject(o, "EntityRadius");
@@ -2637,7 +2615,6 @@ void  bbEntityBox(Object* o, float x, float y, float z, float w, float h, float 
 	o->setCollisionBox(b);
 }
 
-#ifdef USING_LAME_FEATURES
 void bbGetEntityBox(Object* o, float* x, float* y, float* z, float* width, float* height, float* depth) {
 	debugObject(o, "GetEntityBox");
 	const Box& b = o->getCollisionBox();
@@ -2654,7 +2631,6 @@ void bbGetEntityPickMode(Object* o, int* pickGeometry, int* obscurer) {
 	if (pickGeometry) *pickGeometry = o->getPickGeometry();
 	if (obscurer) *obscurer = o->getObscurer() ? 1 : 0;
 }
-#endif
 
 Object* bbEntityCollided(Object* o, int type) {
 	debugObject(o, "EntityCollided");
@@ -2836,13 +2812,11 @@ BBStr* bbEntityName(Entity* e) {
 	return new BBStr(e->getName());
 }
 
-#ifdef USING_LAME_FEATURES
 BBStr* bbEntityFilename(Entity* e) {
 	debugEntity(e, "EntityFilename");
 	auto it = entity_map.find(e);
 	return new BBStr(it != entity_map.end() ? it->second.filename : "");
 }
-#endif
 
 BBStr* bbEntityClass(Entity* e) {
 	debugEntity(e, "EntityClass");
@@ -3054,10 +3028,8 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 #endif
 	rtSym("%LoadAnimTexture$file%flags%width%height%first%count", bbLoadAnimTexture);
 	rtSym("FreeTexture%texture", bbFreeTexture);
-#ifdef USING_LAME_FEATURES
 	rtSym("%GetTexture%id", bbGetTexture);
 	rtSym("%GetTexturesCount", bbGetTexturesCount);
-#endif
 	rtSym("TextureBlend%texture%blend", bbTextureBlend);
 	rtSym("TextureCoords%texture%coords", bbTextureCoords);
 	rtSym("TextureBumpEnvMat%texture%x%y#envmat", bbTextureBumpEnvMat);
@@ -3103,26 +3075,18 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("%CreateBrush#red=255#green=255#blue=255", bbCreateBrush);
 	rtSym("%LoadBrush$file%texture_flags=1#u_scale=1#v_scale=1", bbLoadBrush);
 	rtSym("FreeBrush%brush", bbFreeBrush);
-#ifdef USING_LAME_FEATURES
 	rtSym("%GetBrush%id", bbGetBrush);
 	rtSym("%GetBrushesCount", bbGetBrushesCount);
-#endif
 	rtSym("BrushColor%brush#red#green#blue", bbBrushColor);
 	rtSym("BrushAlpha%brush#alpha", bbBrushAlpha);
 	rtSym("BrushShininess%brush#shininess", bbBrushShininess);
-#ifdef USING_LAME_FEATURES
 	rtSym("BrushMaterial%brush#roughness#metallic", bbBrushMaterial);
-#endif
 	rtSym("BrushTexture%brush%texture%frame=0%index=0", bbBrushTexture);
 	rtSym("%GetBrushTexture%brush%index=0", bbGetBrushTexture);
-#ifdef USING_LAME_FEATURES
 	rtSym("%GetEntityTexture%entity%index", bbGetEntityTexture);
 	rtSym("%GetEntityTextureBuffer%entity%index%frame=0", bbGetEntityTextureBuffer);
-#endif
 	rtSym("BrushBlend%brush%blend", bbBrushBlend);
-#ifdef USING_LAME_FEATURES
 	rtSym("%GetBrushBlend%brush", bbGetBrushBlend);
-#endif
 	rtSym("BrushFX%brush%fx", bbBrushFX);
 
 	rtSym("%LoadMesh$file%parent=0", bbLoadMesh);
@@ -3151,9 +3115,7 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("%CountSurfaces%mesh", bbCountSurfaces);
 	rtSym("%GetSurface%mesh%surface_index", bbGetSurface);
 	rtSym("MeshCullBox%mesh#x#y#z#width#height#depth", bbMeshCullBox);
-#ifdef USING_LAME_FEATURES
 	rtSym("GetMeshBox%mesh%x%y%z%width%height%depth", bbGetMeshBox);
-#endif
 
 	rtSym("%CreateSurface%mesh%brush=0", bbCreateSurface);
 	rtSym("%GetSurfaceBrush%surface", bbGetSurfaceBrush);
@@ -3201,13 +3163,11 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("#GetCameraFogRangeFar%camera", bbGetCameraFogRangeFar);
 	rtSym("CameraFogDensity%camera#density", bbCameraFogDensity);
 	rtSym("CameraFogMode%camera%mode", bbCameraFogMode);
-#ifdef USING_LAME_FEATURES
 	rtSym("CameraCullMode%camera%mode", bbCameraCullMode);
 	rtSym("CameraDepthBias%camera#bias#slope", bbCameraDepthBias);
 	rtSym("CameraReverseZ%camera%enable", bbCameraReverseZ);
 	rtSym("CameraColorWrite%camera%enable", bbCameraColorWrite);
 	rtSym("%CameraMatrix%camera%typ%tween=1", bbCameraMatrix);
-#endif
 	rtSym("CameraProject%camera#x#y#z", bbCameraProject);
 	rtSym("#ProjectedX", bbProjectedX);
 	rtSym("#ProjectedY", bbProjectedY);
@@ -3234,9 +3194,7 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("%CreateLight%type=1%parent=0", bbCreateLight);
 	rtSym("LightColor%light#red#green#blue", bbLightColor);
 	rtSym("LightRange%light#range", bbLightRange);
-#ifdef USING_LAME_FEATURES
 	rtSym("#GetLightRange%light", bbGetLightRange);
-#endif
 	rtSym("LightConeAngles%light#inner_angle#outer_angle", bbLightConeAngles);
 
 	rtSym("%CreatePivot%parent=0", bbCreatePivot);
@@ -3306,20 +3264,14 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("ResetEntity%entity", bbResetEntity);
 	rtSym("EntityType%entity%collision_type%recursive=0", bbEntityType);
 	rtSym("EntityPickMode%entity%pick_geometry%obscurer=1", bbEntityPickMode);
-#ifdef USING_LAME_FEATURES
 	rtSym("GetEntityPickMode%entity%pick_geometry%obscurer", bbGetEntityPickMode);
-#endif
 	rtSym("%GetParent%entity", bbGetParent);
 	rtSym("%GetEntityType%entity", bbGetEntityType);
-#ifdef USING_LAME_FEATURES
 	rtSym("MaskEntity%entity%mask", bbMaskEntity);
 	rtSym("%EntityMask%entity", bbEntityMask);
-#endif
 	rtSym("EntityRadius%entity#x_radius#y_radius=0", bbEntityRadius);
 	rtSym("EntityBox%entity#x#y#z#width#height#depth", bbEntityBox);
-#ifdef USING_LAME_FEATURES
 	rtSym("GetEntityBox%entity%x%y%z%width%height%depth", bbGetEntityBox);
-#endif
 	rtSym("#EntityDistance%source_entity%destination_entity", bbEntityDistance);
 	rtSym("#EntityDistanceSquared%source_entity%destination_entity", bbEntityDistanceSquared);
 	rtSym("%EntityCollided%entity%type", bbEntityCollided);
@@ -3365,26 +3317,20 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 	rtSym("%CountChildren%entity", bbCountChildren);
 	rtSym("%GetChild%entity%index", bbGetChild);
 	rtSym("%FindChild%entity$name", bbFindChild);
-#ifdef USING_LAME_FEATURES
 	rtSym("%FindMesh$file", bbFindMesh);
-#endif
 
 	rtSym("PaintEntity%entity%brush", bbPaintEntity);
 	rtSym("EntityColor%entity#red#green#blue", bbEntityColor);
 	rtSym("EntityAlpha%entity#alpha", bbEntityAlpha);
 	rtSym("EntityShininess%entity#shininess", bbEntityShininess);
-#ifdef USING_LAME_FEATURES
 	rtSym("EntityMaterial%entity#roughness#metallic", bbEntityMaterial);
-#endif
 	rtSym("EntityTexture%entity%texture%frame=0%index=0", bbEntityTexture);
 	rtSym("EntityBlend%entity%blend", bbEntityBlend);
-#ifdef USING_LAME_FEATURES
 	rtSym("%EntityColorR%entity", bbEntityColorR);
 	rtSym("%EntityColorG%entity", bbEntityColorG);
 	rtSym("%EntityColorB%entity", bbEntityColorB);
 	rtSym("#GetEntityAlpha%entity", bbGetEntityAlpha);
 	rtSym("%GetEntityBlend%entity", bbGetEntityBlend);
-#endif
 	rtSym("EntityFX%entity%fx", bbEntityFX);
 	rtSym("%EntityInstancing%entity%enable", bbEntityInstancing);
 	rtSym("EntityAutoFade%entity#near#far", bbEntityAutoFade);
@@ -3397,9 +3343,7 @@ void blitz3d_link(void (*rtSym)(const char* sym, void* pc)) {
 
 	rtSym("NameEntity%entity$name", bbNameEntity);
 	rtSym("$EntityName%entity", bbEntityName);
-#ifdef USING_LAME_FEATURES
 	rtSym("$EntityFilename%entity", bbEntityFilename);
-#endif
 	rtSym("$EntityClass%entity", bbEntityClass);
 
 	rtSym("%MemoryLoad", bbMemoryLoad);

@@ -1029,7 +1029,6 @@ int bbBufferHeight(sdlCanvas* buff)
     return (buff ? buff : sdl_canvas)->getHeight();
 }
 
-#ifdef USING_LAME_FEATURES
 int bbBufferDepth(sdlCanvas* buff) {
     if (buff) debugCanvas(buff, "BufferDepth");
     return (buff ? buff : sdl_canvas)->getDepth();
@@ -1061,7 +1060,6 @@ BBStr* bbImageName(bbImage* i) {
     debugImage(i, "ImageName");
     return new BBStr(i->name);
 }
-#endif
 
 int bbReadPixel(int x, int y, sdlCanvas* buff)
 {
@@ -1384,13 +1382,11 @@ void bbCopyRectStretch(int sx, int sy, int w, int h, int dx, int dy, int dw, int
     dest->blitstretch(dx, dy, dw, dh, src, sx, sy, w, h, true);
 }
 
-#ifdef USING_LAME_FEATURES
 void bbDrawBufferRect(sdlCanvas* src, int dx, int dy, int dw, int dh, int sx, int sy, int sw, int sh)
 {
     debugCanvas(src, "DrawBufferRect");
     sdl_canvas->blitstretch(dx, dy, dw, dh, src, sx, sy, sw, sh, !src->hasMask());
 }
-#endif
 
 sdlFont* bbLoadFont(BBStr* name, int height, bool bold, bool italic, bool underlined) {
     if (!sdl_graphics) {
@@ -2133,7 +2129,6 @@ int bbImageRectCollide(bbImage* i, int x, int y, int f, int x2, int y2, int w2, 
     return c->rect_collide(x, y, x2, y2, w2, h2, false);
 }
 
-#ifdef USING_LAME_FEATURES
 int bbImageWidthUnscaled(bbImage* i) {
     debugImage(i, "ImageWidthUnscaled");
     return i->origWidth;
@@ -2143,7 +2138,6 @@ int bbImageHeightUnscaled(bbImage* i) {
     debugImage(i, "ImageHeightUnscaled");
     return i->origHeight;
 }
-#endif
 
 void bbTFormImage(bbImage* i, float a, float b, float c, float d)
 {
@@ -2638,14 +2632,12 @@ void graphics_link(void (*rtSym)(const char* sym, void* pc))
     rtSym("UnlockBuffer%buffer=0", bbUnlockBuffer);
     rtSym("%BufferWidth%buffer=0", bbBufferWidth);
     rtSym("%BufferHeight%buffer=0", bbBufferHeight);
-#ifdef USING_LAME_FEATURES
     rtSym("%BufferDepth%buffer=0", bbBufferDepth);
     rtSym("%DepthBuffer", bbDepthBuffer);
     rtSym("DrawBuffer%buffer%x%y%width%height%blending=1", bbDrawBuffer);
     rtSym("%GetImage%id", bbGetImage);
     rtSym("%GetImagesCount", bbGetImagesCount);
     rtSym("$ImageName%image", bbImageName);
-#endif
     rtSym("%ReadPixel%x%y%buffer=0", bbReadPixel);
     rtSym("WritePixel%x%y%argb%buffer=0", bbWritePixel);
     rtSym("%ReadPixelFast%x%y%buffer=0", bbReadPixelFast);
@@ -2676,9 +2668,7 @@ void graphics_link(void (*rtSym)(const char* sym, void* pc))
     rtSym("$ConvertToUTF8$str", bbConvertToUTF8);
     rtSym("CopyRect%source_x%source_y%width%height%dest_x%dest_y%src_buffer=0%dest_buffer=0", bbCopyRect);
     rtSym("CopyRectStretch%source_x%source_y%width%height%dest_x%dest_y%dest_w%dest_h%src_buffer=0%dest_buffer=0", bbCopyRectStretch);
-#ifdef USING_LAME_FEATURES
     rtSym("DrawBufferRect%buffer%dest_x%dest_y%dest_w%dest_h%source_x%source_y%source_w%source_h", bbDrawBufferRect);
-#endif
     rtSym("Set2DEffect%effect", bbSet2DEffect);
     rtSym("Clear2DEffect", bbClear2DEffect);
     rtSym("%Get2DEffect", bbGet2DEffect);
@@ -2718,10 +2708,8 @@ void graphics_link(void (*rtSym)(const char* sym, void* pc))
     rtSym("%CreateImageFlag%width%height%frames=1%flags", bbCreateImageFlag);
     rtSym("FreeImage%image", bbFreeImage);
     rtSym("%SaveImage%image$bmpfile%frame=0", bbSaveImage);
-#ifdef USING_LAME_FEATURES
     rtSym("%ImageWidthUnscaled%image", bbImageWidthUnscaled);
     rtSym("%ImageHeightUnscaled%image", bbImageHeightUnscaled);
-#endif
 
     rtSym("GrabImage%image%x%y%frame=0", bbGrabImage);
     rtSym("%ImageBuffer%image%frame=0", bbImageBuffer);

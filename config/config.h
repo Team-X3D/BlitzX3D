@@ -8,5 +8,5 @@
 
 //#define USING_ANGELSCRIPT
 //#define USING_RECAST
-#define USING_LAME_FEATURES
+//#define USING_LAME_FEATURES // -> for blizpro game compat
 #endif
