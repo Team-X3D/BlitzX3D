@@ -382,9 +382,9 @@ void bbruntime_link(void (*rtSym)(const char* sym, void* pc)) {
 }
 
 //start up error
+static std::string startup_error_msg;
 static void sue(const char* t) {
-    std::string p = std::format(MultiLang::startup_error, t);
-    sdl_runtime->debugError(p.c_str());
+    startup_error_msg = std::format(MultiLang::startup_error, t);
 }
 
 bool bbruntime_create() {
@@ -505,16 +505,19 @@ const char* bbruntime_run(sdlRuntime* rt, void (*pc)(), bool dbg) {
     sdl_runtime = rt;
     bbReleaseReset();
 
-    if (!bbruntime_create()) return MultiLang::unable_start_program;
+    startup_error_msg.clear();
+    if (!bbruntime_create()) {
+        return getCharPtr(startup_error_msg.empty() ? MultiLang::unable_start_program : startup_error_msg.c_str());
+    }
     const char* t = 0;
     try {
         program(pc);
     }
-    catch (bbEx x) {
-        t = x.err;
+    catch (const bbEx& x) {
+        t = x.err ? getCharPtr(x.err) : 0;
     }
-    catch (std::exception e) {
-        t = e.what();
+    catch (const std::exception& e) {
+        t = e.what() ? getCharPtr(e.what()) : MultiLang::unknown_exception_thrown;
     }
     catch (...) {
         t = MultiLang::unknown_exception_thrown;

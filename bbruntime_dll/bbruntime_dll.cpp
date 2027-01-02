@@ -395,7 +395,8 @@ void Runtime::execute(void (*pc)(), const char* args, Debugger* dbg) {
 	SetProcessDPIAware();
 
 	if(sdl_runtime = sdlRuntime::openRuntime(hinst, params, dbg)) {
-		bbruntime_run(sdl_runtime, pc, debug);
+		const char* err = bbruntime_run(sdl_runtime, pc, debug);
+		if (err) sdl_runtime->debugError(err);
 
 		sdlRuntime* t = sdl_runtime;
 		sdl_runtime = 0;
