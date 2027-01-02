@@ -385,7 +385,8 @@ void Runtime::execute(void (*pc)(), const char* args, Debugger* dbg) {
 	SetProcessDPIAware();
 
 	if(gx_runtime = gxRuntime::openRuntime(hinst, params, dbg)) {
-		bbruntime_run(gx_runtime, pc, debug);
+		const char* err = bbruntime_run(gx_runtime, pc, debug);
+		if (err) gx_runtime->debugError(err);
 
 		gxRuntime* t = gx_runtime;
 		gx_runtime = 0;

@@ -5,6 +5,7 @@
 #include "../gxruntime/gxruntime.h"
 
 #include <string>
+#include <utility>
 
 extern bool debug;
 extern gxRuntime* gx_runtime;
@@ -24,9 +25,20 @@ int bbReleasePos();
 const char* bbReleaseFile();
 
 struct bbEx {
+	std::string message;
 	const char* err;
-	bbEx(const char* e) : err(e) {
-		if (e && !angel_is_executing()) gx_runtime->debugError(e);
+	bbEx(const char* e) : message(e ? e : ""), err(e ? message.c_str() : nullptr) {}
+	bbEx(const bbEx& o) : message(o.message), err(o.err ? message.c_str() : nullptr) {}
+	bbEx(bbEx&& o) noexcept : message(std::move(o.message)), err(o.err ? message.c_str() : nullptr) {}
+	bbEx& operator=(const bbEx& o) {
+		message = o.message;
+		err = o.err ? message.c_str() : nullptr;
+		return *this;
+	}
+	bbEx& operator=(bbEx&& o) noexcept {
+		message = std::move(o.message);
+		err = o.err ? message.c_str() : nullptr;
+		return *this;
 	}
 };
 
